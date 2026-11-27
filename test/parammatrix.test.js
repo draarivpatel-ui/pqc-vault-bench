@@ -700,6 +700,10 @@ test('C4: csvEscape blocks spreadsheet formula injection', () => {
   }
 });
 
+test('C4b: csvEscape blocks a carriage-return formula trigger', () => {
+  assert.equal(M.csvEscape('\rcmd'), '\"' + "'" + '\rcmd\"');
+});
+
 test('C5: csvEscape passes null and undefined through as empty', () => {
   assert.equal(M.csvEscape(null), '');
   assert.equal(M.csvEscape(undefined), '');

@@ -572,6 +572,23 @@ test('85: test vector security table includes ECDSA and ML-DSA-65', () => {
   assert.equal(pqc.exportTestVectors().security.find(x => x.name === 'secp256k1 ECDSA').quantum, 0);
 });
 
+
+test('108b: secure randomness is CSPRNG-only and stateless XMSS never reuses a leaf', () => {
+  const a = pqc.secureRandomBytes(16);
+  const b = pqc.secureRandomBytes(16);
+  assert.equal(a.length, 16);
+  assert.notDeepEqual(a, b);
+  const xmss = pqc.XMSS({ height: 2, seed: 'stateless-regression', stateless: true });
+  const used = new Set();
+  for (let i = 0; i < 4; i++) {
+    const sig = xmss.sign('m' + i);
+    used.add(sig.index);
+    assert.equal(xmss.verify(sig, 'm' + i), true);
+  }
+  assert.equal(used.size, 4, 'every one-time leaf index must be distinct');
+  assert.throws(() => xmss.sign('too many'), /exhausted/);
+});
+
 // ---------------------------------------------------------------
 // Section 9: adversarial hardening (tests 86-91)
 // ---------------------------------------------------------------

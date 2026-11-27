@@ -507,7 +507,7 @@
     if (value === null || value === undefined) return '';
     let s = String(value);
     // A leading formula trigger character must stay text in a spreadsheet.
-    if (/^[=+\-@\t]/.test(s)) s = "'" + s;
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     if (/[",\n\r]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
     return s;
   }

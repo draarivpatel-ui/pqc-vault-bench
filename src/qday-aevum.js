@@ -241,14 +241,9 @@
   // Random nonce for replay resistance. Callers that need reproducible
   // vectors pass opts.nonce explicitly; the default is fresh entropy.
   function randomHexBytes(n) {
-    const out = new Uint8Array(n);
-    const c = typeof globalThis !== 'undefined' ? globalThis.crypto : null;
-    if (c && typeof c.getRandomValues === 'function') {
-      c.getRandomValues(out);
-    } else {
-      for (let i = 0; i < n; i++) out[i] = Math.floor(Math.random() * 256);
-    }
-    return '0x' + P.bytesToHex(out);
+    // Fail closed if no CSPRNG exists. Predictable Math.random bytes must never
+    // become a replay-resistant nonce or an XMSS signing seed.
+    return '0x' + P.bytesToHex(P.secureRandomBytes(n));
   }
 
   function canonicalString(value) {

@@ -299,6 +299,22 @@
     return xof(seed === undefined ? 'pqc-vault-bench/default' : seed, length, 'rnd');
   }
 
+  // Cryptographically secure randomness for live keys and unpredictable leaf
+  // selection. There is deliberately no Math.random fallback: when a CSPRNG is
+  // unavailable the operation must fail closed rather than mint predictable key material.
+  function secureRandomBytes(length) {
+    if (!Number.isInteger(length) || length < 1 || length > 65536) {
+      throw new RangeError('secure random length must be an integer in [1, 65536]');
+    }
+    const c = typeof globalThis !== 'undefined' ? globalThis.crypto : null;
+    if (!c || typeof c.getRandomValues !== 'function') {
+      throw new Error('cryptographically secure randomness is unavailable');
+    }
+    const out = new Uint8Array(length);
+    c.getRandomValues(out);
+    return out;
+  }
+
   function bytesEqual(a, b) {
     if (a.length !== b.length) return false;
     let d = 0;
@@ -803,8 +819,21 @@
     const spent = new Set();
 
     function sign(message) {
-      if (index >= leafCount) throw new RangeError('XMSS key exhausted: all ' + leafCount + ' one-time keys used');
-      const useIndex = opts.stateless ? Math.floor(Math.random() * leafCount) : index;
+      if (spent.size >= leafCount) throw new RangeError('XMSS key exhausted: all ' + leafCount + ' one-time keys used');
+      let useIndex = index;
+      if (opts.stateless) {
+        // Random-index stateless signing still must never reuse a WOTS+ leaf in
+        // this small educational tree. Because leafCount is a power of two,
+        // masking a 32-bit CSPRNG word is exact and has no modulo bias.
+        let found = -1;
+        for (let attempt = 0; attempt < leafCount * 8; attempt++) {
+          const word = secureRandomBytes(4);
+          const candidate = (((word[0] << 24) | (word[1] << 16) | (word[2] << 8) | word[3]) >>> 0) & (leafCount - 1);
+          if (!spent.has(candidate)) { found = candidate; break; }
+        }
+        if (found < 0) throw new RangeError('XMSS key exhausted: no unused one-time leaf found');
+        useIndex = found;
+      }
       const sig = wotsSign(message, keyPairs[useIndex]);
       const proof = merkleProof(tree.levels, useIndex);
       const signature = {
@@ -1000,7 +1029,7 @@
     mod, modPow, bitRev7, bitRevPow, assertPoly,
     ntt, inverseNTT, baseCaseMultiply, polyMul, schoolbookMul,
     polyAdd, polySub, polyZero, polyOne,
-    sha256, utf8Bytes, bytesToHex, hexToBytes, hashHex, xof, randomBytes, bytesEqual,
+    sha256, utf8Bytes, bytesToHex, hexToBytes, hashHex, xof, randomBytes, secureRandomBytes, bytesEqual,
     KEM_PARAMS, KEM_DEFAULT, cbdSample, samplePoly, matrixFromSeed, dotNTT,
     compress, decompress, compressPoly, decompressPoly,
     encodePoly, decodePoly, polyToBytes12, bytesToPoly12, shakeKey,

@@ -815,3 +815,14 @@ test('Q46: address helpers reject hostile inputs and stay pure', () => {
   const norm = Q.normalizeAddress('0x' + 'AB'.repeat(20).toLowerCase());
   assert.equal(norm, '0x' + 'ab'.repeat(20));
 });
+
+test('Q47: live randomness has no insecure fallback and default anchors are distinct', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'src/qday-aevum.js'), 'utf8');
+  assert.equal(src.includes('Math.floor(Math.random'), false, 'predictable PRNG fallback returned');
+  assert.match(Q.randomHexBytes(16), /^0x[0-9a-f]{32}$/);
+  assert.notEqual(Q.randomHexBytes(16), Q.randomHexBytes(16));
+  const a = Q.createSettlementAnchor({ payer: TEST_PAYER, merchant: TEST_MERCHANT, amountTusd8: '10', spendCapTusd8: '50', seed: 'entropy-a' });
+  const b = Q.createSettlementAnchor({ payer: TEST_PAYER, merchant: TEST_MERCHANT, amountTusd8: '10', spendCapTusd8: '50', seed: 'entropy-a' });
+  assert.notEqual(a.payload.nonce, b.payload.nonce);
+  assert.notEqual(a.payload.xmssRoot, b.payload.xmssRoot);
+});
