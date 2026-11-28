@@ -768,3 +768,20 @@ test('99: migrationRisk clamps hostile numeric fields instead of scoring NaN', (
     assert.doesNotThrow(() => JSON.parse(JSON.stringify(r)), 'risk payload must survive JSON round trip');
   }
 });
+
+test('109: MLKEM encapsulate is random by default and deterministic only with explicit seeds', () => {
+  const kem = pqc.MLKEM({ param: 'toy-64' });
+  const keys = kem.deriveFromSeed('encaps-randomness-regression');
+  const a = kem.encapsulate(keys.ek);
+  const b = kem.encapsulate(keys.ek);
+  assert.equal(pqc.bytesEqual(a.ciphertext, b.ciphertext), false,
+    'two seedless encapsulations must not reuse one ciphertext');
+  assert.equal(pqc.bytesEqual(a.sharedSecret, b.sharedSecret), false,
+    'two seedless encapsulations must not reuse one shared secret');
+  const d1 = kem.encapsulate(keys.ek, 'explicit-vector-seed');
+  const d2 = kem.encapsulate(keys.ek, 'explicit-vector-seed');
+  assert.equal(pqc.bytesEqual(d1.ciphertext, d2.ciphertext), true,
+    'an explicit seed must remain deterministic for test vectors');
+  assert.equal(pqc.bytesEqual(d1.sharedSecret, d2.sharedSecret), true,
+    'an explicit seed must derive the same shared secret for test vectors');
+});

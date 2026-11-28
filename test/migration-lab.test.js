@@ -528,7 +528,8 @@ test('AV15: qday malformed and replayed nonces are rejected', () => {
   assert.ok(bad.blockedBy.indexOf('nonceOk') !== -1);
   const replay = ADV.vectors.find(x => x.id === 'qday-replayed-nonce');
   assert.equal(replay.rejected, true);
-  assert.ok(replay.blockedBy.indexOf('nonce-replay') !== -1);
+  assert.equal(replay.engine, 'consumeSettlementAnchor');
+  assert.ok(replay.blockedBy.indexOf('nonceFreshOk') !== -1);
 });
 
 test('AV16: qday amount tamper is caught by four named bindings', () => {

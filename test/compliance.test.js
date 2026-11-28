@@ -105,6 +105,20 @@ test('COMPLIANCE 08: README and DEVPOST_UPGRADE report the same verified test to
   assert.ok(m, 'README states a passing test count');
   const n = Number(m[1]);
   assert.match(devpost, new RegExp('\\b' + n + '\\b'), 'DEVPOST_UPGRADE repeats the same total');
+  assert.match(readme, /476 passing tests \(110 core, 35 analysis, 56 QDay \/ Aevum integration, 106 parameter matrix and benchmark report, 148 migration lab, 21 compliance\)/,
+    'README per-suite counts are stale');
+  const suites = [
+    ['test/pqc.test.js', 110],
+    ['test/analysis.test.js', 35],
+    ['test/qday-aevum.test.js', 56],
+    ['test/parammatrix.test.js', 106],
+    ['test/migration-lab.test.js', 148],
+    ['test/compliance.test.js', 21]
+  ];
+  for (const [suite, count] of suites) {
+    assert.ok(devpost.includes('`' + suite + '` | ' + count + ' |'),
+      'DEVPOST_UPGRADE stale count for ' + suite);
+  }
 });
 
 test('COMPLIANCE 09: README states the educational scope boundary honestly', () => {
@@ -112,6 +126,14 @@ test('COMPLIANCE 09: README states the educational scope boundary honestly', () 
   assert.match(readme, /not FIPS 203 validated/i);
   assert.match(readme, /not constant time/i);
   assert.match(readme, /Do not use it to protect real funds/i);
+  assert.match(readme, /not the standardized WOTS\+ construction/i);
+  assert.match(readme, /not RFC 8391 XMSS/i);
+  assert.match(readme, /simplified WOTS-style and XMSS-style hash signatures/);
+  assert.match(readme, /stable wire identifier `XMSS-SHA256-WOTS16`/);
+  const script = read('demo/SCRIPT.md');
+  assert.match(script, /simplified WOTS-style sign and verify verdict/);
+  assert.match(script, /simplified XMSS-style tree sign/);
+  assert.doesNotMatch(script, /\| WOTS\+ sign and verify verdict; XMSS tree sign/);
 });
 
 test('COMPLIANCE 10: the page makes no network requests', () => {
@@ -144,12 +166,15 @@ test('COMPLIANCE 12: hero stat test count matches the README total', () => {
 
 test('COMPLIANCE 13: settlement verification binds txRequest, nonce, deadline and XMSS root', () => {
   const src = read('src/qday-aevum.js');
-  for (const k of ['txRequestOk', 'nonceOk', 'deadlineOk', 'xmssRootOk', 'schemaOk', 'addressesOk', 'displayOk']) {
+  for (const k of ['txRequestOk', 'nonceOk', 'nonceFreshOk', 'deadlineOk', 'xmssRootOk', 'schemaOk', 'addressesOk', 'displayOk']) {
     assert.match(src, new RegExp(k), 'missing check ' + k);
   }
+  assert.match(src, /consumeSettlementAnchor/, 'production nonce consumption API missing');
   // The wallet-facing spend path consumes verified payload fields only.
-  assert.match(src, /data: anchor\.payload\.calldata/);
-  assert.match(src, /from: anchor\.payload\.payer/);
+  assert.match(src, /const verifiedSnapshot =/);
+  assert.match(src, /consumeSettlementAnchor\(verifiedSnapshot/);
+  assert.match(src, /data: verifiedSnapshot\.payload\.calldata/);
+  assert.match(src, /from: verifiedSnapshot\.payload\.payer/);
 });
 
 test('COMPLIANCE 14: simulated sends are honestly labeled, never fabricated hashes', () => {

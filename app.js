@@ -269,8 +269,8 @@
       'secp256k1 sig ~71 B',
       'ML-KEM-768 ek ' + kemSizeCache.encapsulationKeyBytes + ' B',
       'ML-KEM-768 ct ' + kemSizeCache.ciphertextBytes + ' B',
-      'WOTS+ sig ' + sigSizeCache.wots.signatureBytes + ' B',
-      'XMSS h=3 sig ' + sigSizeCache.xmss.signatureBytes + ' B'
+      'simplified WOTS-style sig ' + sigSizeCache.wots.signatureBytes + ' B',
+      'XMSS-style h=3 sig ' + sigSizeCache.xmss.signatureBytes + ' B'
     ];
     c.innerHTML = '';
     for (const t of items) {
@@ -375,7 +375,7 @@
   $('kem-run').addEventListener('click', renderKEM);
   $('kem-param').addEventListener('change', renderKEM);
 
-  // ---- WOTS+ --------------------------------------------------------------
+  // ---- simplified WOTS-style --------------------------------------------------------------
   let wotsState = null;
   function renderWOTS() {
     const msg = $('wots-msg').value;
@@ -388,7 +388,7 @@
       { label: 'steps still hidden', color: 'var(--surface-2)' }
     ]);
     const ok = P.wotsVerify(msg, sig.signature, kp.pkHash);
-    setVerdict('wots-verdict', ok ? 'Signature valid for this exact message. WOTS+ key is now consumed.' : 'Signature invalid.', ok);
+    setVerdict('wots-verdict', ok ? 'Signature valid for this exact message. simplified WOTS-style key is now consumed.' : 'Signature invalid.', ok);
   }
   function setVerdict(id, text, ok) {
     const v = $(id);
@@ -407,7 +407,7 @@
     setVerdict('wots-verdict', ok ? 'Unexpectedly valid (should not happen).' : 'Rejected: a one-character change breaks the Winternitz checksum and chains.', ok);
   });
 
-  // ---- XMSS ---------------------------------------------------------------
+  // ---- XMSS-style ---------------------------------------------------------------
   let xmssState = null;
   function renderXMSS(reset) {
     const h = Number($('xmss-height').value);
@@ -423,7 +423,7 @@
         const ok = st.xmss.verify(sig);
         setVerdict('xmss-verdict', 'Signature ' + st.n + ' ' + (ok ? 'verified' : 'FAILED') + '. Merkle authentication path has ' + sig.proof.length + ' nodes. Remaining one-time keys: ' + st.xmss.remaining, ok);
       } catch (err) {
-        setVerdict('xmss-verdict', 'All ' + st.xmss.leafCount + ' one-time keys consumed. Reset the tree; XMSS state is never reusable.', false);
+        setVerdict('xmss-verdict', 'All ' + st.xmss.leafCount + ' one-time keys consumed. Reset the tree; XMSS-style state is never reusable.', false);
       }
     } else {
       setVerdict('xmss-verdict', 'Fresh tree ready with ' + st.xmss.leafCount + ' one-time keys.', null);
@@ -578,8 +578,8 @@
       ['Barrett matches / 256', reduction.barrettMatches + ' / 256'],
       ['N_PRIME (q*n = -1 mod 2^16)', String(A.N_PRIME)],
       ['NTT certificate (5 checks)', ntt.allPass ? 'all pass' : 'FAIL'],
-      ['WOTS+ signature bytes', String(sizes.wots.signatureBytes)],
-      ['XMSS signature bytes (h=3)', String(sizes.xmss.signatureBytes)],
+      ['simplified WOTS-style signature bytes', String(sizes.wots.signatureBytes)],
+      ['XMSS-style signature bytes (h=3)', String(sizes.xmss.signatureBytes)],
       ['Shor logical qubits (256-bit)', P.shorQubits(256).toLocaleString()]
     ];
     for (const [k, v] of rows) {
@@ -825,6 +825,7 @@
   // ---- QDay / Aevum testnet (tUSD8) ---------------------------------------
   let qdayAnchor = null;
   let qdayWalletState = null;
+  let qdaySendInFlight = false;
 
   function renderQdayProbe(probe) {
     if (!Q || !$('qday-net-readout')) return;
@@ -864,18 +865,19 @@
     schemaOk: 'schema domain',
     addressesOk: 'addresses',
     displayOk: 'display units',
-    nonceOk: 'fresh nonce',
+    nonceOk: 'nonce shape',
+    nonceFreshOk: 'nonce unconsumed',
     deadlineOk: 'deadline live',
     spendCapOk: 'spend cap',
     calldataOk: 'ERC-20 calldata',
     attestationOk: 'PQC attest',
-    xmssRootOk: 'XMSS root binding',
+    xmssRootOk: 'signing-tree root binding',
     rootIssuedOk: 'session issued root',
     leafBindingOk: 'one-time leaf',
     txRequestOk: 'tx request binding',
     receiptHashOk: 'receipt hash',
     commitmentHashOk: 'commit hash',
-    pqcSignatureOk: 'XMSS signature'
+    pqcSignatureOk: 'hash-tree signature'
   };
 
   function renderQdayAnchor(anchor, verification, customVerdict) {
@@ -902,7 +904,7 @@
       setVerdict(
         'qday-verdict',
         'Verified: ' + anchor.payload.amountTusd8 + ' tUSD8 transfer anchored to ' +
-        anchor.attestation.kemParam + ' + XMSS (risk ' + anchor.attestation.riskScore + '/100 ' +
+        anchor.attestation.kemParam + ' + XMSS-style (risk ' + anchor.attestation.riskScore + '/100 ' +
         anchor.attestation.riskTier + ').',
         true
       );
@@ -912,7 +914,7 @@
   }
 
   function buildQdayAnchorFromUI() {
-    if (!Q || !$('qday-merchant')) return;
+    if (!Q || !$('qday-merchant')) return null;
     try {
       const payer = ($('qday-account').value || '').trim() || Q.DEMO_ADDRESSES.payer;
       const merchant = ($('qday-merchant').value || '').trim();
@@ -937,8 +939,11 @@
       });
       const v = Q.verifySettlementAnchor(qdayAnchor);
       renderQdayAnchor(qdayAnchor, v);
+      return qdayAnchor;
     } catch (err) {
+      qdayAnchor = null;
       setVerdict('qday-verdict', 'Input error: ' + err.message, false);
+      return null;
     }
   }
 
@@ -1032,36 +1037,45 @@
       renderQdayAnchor(
         tampered,
         v,
-        'Tamper detected: altering amount by 1 base unit broke calldata, receipt hash, and XMSS signature checks.'
+        'Tamper detected: altering amount by 1 base unit broke calldata, receipt hash, and hash-tree signature checks.'
       );
     });
 
     $('qday-send').addEventListener('click', async () => {
-      buildQdayAnchorFromUI();
-      if (!qdayAnchor) return;
+      if (qdaySendInFlight) return;
+      const sendButton = $('qday-send');
+      qdaySendInFlight = true;
+      sendButton.disabled = true;
       try {
-        const res = await Q.sendTusd8Transfer(window.ethereum, qdayAnchor);
-        const box = $('qday-verdict');
-        box.className = 'verdict ' + (res.simulated ? '' : 'good');
-        if (res.simulated) {
-          // A simulated settlement is labeled as such; nothing fabricated is
-          // presented as a transaction hash or linked to the explorer.
-          box.textContent = 'Simulated tUSD8 settlement, nothing broadcast. Deterministic settlement id ' +
-            res.simulatedTxId.slice(0, 22) + '... (anchor nonce ' + qdayAnchor.payload.nonce.slice(0, 12) + '...)';
-        } else {
-          box.innerHTML = esc('Submitted tUSD8 transfer on Aevum testnet: ') +
-            '<a href="' + esc(res.explorerUrl) + '" target="_blank" rel="noopener noreferrer">' +
-            esc(res.txHash) + '</a>';
+        const anchor = buildQdayAnchorFromUI();
+        if (!anchor) return;
+        try {
+          const res = await Q.sendTusd8Transfer(window.ethereum, anchor);
+          const box = $('qday-verdict');
+          box.className = 'verdict ' + (res.simulated ? '' : 'good');
+          if (res.simulated) {
+            // A simulated settlement is labeled as such; nothing fabricated is
+            // presented as a transaction hash or linked to the explorer.
+            box.textContent = 'Simulated tUSD8 settlement, nothing broadcast. Deterministic settlement id ' +
+              res.simulatedTxId.slice(0, 22) + '... (anchor nonce ' + anchor.payload.nonce.slice(0, 12) + '...)';
+          } else {
+            box.innerHTML = esc('Submitted tUSD8 transfer on Aevum testnet: ') +
+              '<a href="' + esc(res.explorerUrl) + '" target="_blank" rel="noopener noreferrer">' +
+              esc(res.txHash) + '</a>';
+          }
+        } catch (err) {
+          setVerdict('qday-verdict', 'Transfer aborted: ' + err.message, false);
         }
-      } catch (err) {
-        setVerdict('qday-verdict', 'Transfer aborted: ' + err.message, false);
+      } finally {
+        qdaySendInFlight = false;
+        sendButton.disabled = false;
       }
     });
   }
 
   // ---- hero one-click attack vs defend proof ------------------------------
   let heroAnchor = null;
-  let heroSeenNonces = new Set();
+  let heroReplayRegistry = null;
   function heroBuildAnchor() {
     const payer = Q.DEMO_ADDRESSES.payer;
     const merchant = Q.DEMO_ADDRESSES.merchant;
@@ -1076,11 +1090,11 @@
       { t: 'chain 44005: ' + (verification.checks.chainOk ? 'OK' : 'FAIL'), tone: verification.checks.chainOk ? 'ok' : 'bad' },
       { t: 'tUSD8 token: ' + (verification.checks.tokenOk ? 'OK' : 'FAIL'), tone: verification.checks.tokenOk ? 'ok' : 'bad' },
       { t: 'ERC-20 calldata: ' + (verification.checks.calldataOk ? 'OK' : 'FAIL'), tone: verification.checks.calldataOk ? 'ok' : 'bad' },
-      { t: 'XMSS root: ' + (verification.checks.xmssRootOk ? 'OK' : 'FAIL'), tone: verification.checks.xmssRootOk ? 'ok' : 'bad' },
+      { t: 'signing-tree root: ' + (verification.checks.xmssRootOk ? 'OK' : 'FAIL'), tone: verification.checks.xmssRootOk ? 'ok' : 'bad' },
       { t: 'session root: ' + (verification.checks.rootIssuedOk ? 'OK' : 'FAIL'), tone: verification.checks.rootIssuedOk ? 'ok' : 'bad' },
       { t: 'one-time leaf: ' + (verification.checks.leafBindingOk ? 'OK' : 'FAIL'), tone: verification.checks.leafBindingOk ? 'ok' : 'bad' },
       { t: 'receipt hash: ' + (verification.checks.receiptHashOk ? 'OK' : 'FAIL'), tone: verification.checks.receiptHashOk ? 'ok' : 'bad' },
-      { t: 'XMSS signature: ' + (verification.checks.pqcSignatureOk ? 'OK' : 'FAIL'), tone: verification.checks.pqcSignatureOk ? 'ok' : 'bad' }
+      { t: 'hash-tree signature: ' + (verification.checks.pqcSignatureOk ? 'OK' : 'FAIL'), tone: verification.checks.pqcSignatureOk ? 'ok' : 'bad' }
     ]);
     setVerdict('hero-demo-verdict', message, ok);
   }
@@ -1088,10 +1102,10 @@
     if (!Q || !$('hero-defend')) return;
     $('hero-defend').addEventListener('click', () => {
       heroAnchor = heroBuildAnchor();
-      heroSeenNonces.add(heroAnchor.payload.nonce);
-      const v = Q.verifySettlementAnchor(heroAnchor);
+      heroReplayRegistry = Q.createSettlementReplayRegistry();
+      const v = Q.consumeSettlementAnchor(heroAnchor, { replayRegistry: heroReplayRegistry });
       const passed = Object.values(v.checks).filter(Boolean).length;
-      showHeroResult(heroAnchor, v, 'Defended: fresh one-time XMSS tree signed the tUSD8 transfer; all ' + passed + ' verifier checks pass. Nonce ' + heroAnchor.payload.nonce.slice(0, 14) + '...', v.valid);
+      showHeroResult(heroAnchor, v, 'Defended: fresh one-time XMSS-style tree signed the tUSD8 transfer; all ' + passed + ' verifier checks pass. Nonce ' + heroAnchor.payload.nonce.slice(0, 14) + '...', v.valid);
     });
     $('hero-attack').addEventListener('click', () => {
       if (!heroAnchor) {
@@ -1101,22 +1115,20 @@
       const t = JSON.parse(JSON.stringify(heroAnchor));
       t.payload.amountRaw = (BigInt(t.payload.amountRaw) + 1n).toString(10);
       const v = Q.verifySettlementAnchor(t);
-      showHeroResult(t, v, 'Attack rejected: flipping one base unit broke calldata, receipt hash and XMSS signature checks.', false);
+      showHeroResult(t, v, 'Attack rejected: flipping one base unit broke calldata, receipt hash and hash-tree signature checks.', false);
     });
     $('hero-replay').addEventListener('click', () => {
-      if (!heroAnchor) {
+      if (!heroAnchor || !heroReplayRegistry) {
         $('hero-defend').click();
         return;
       }
       const replay = JSON.parse(JSON.stringify(heroAnchor));
-      const seen = heroSeenNonces.has(replay.payload.nonce);
-      const v = Q.verifySettlementAnchor(replay);
+      const v = Q.verifySettlementAnchor(replay, { replayRegistry: heroReplayRegistry });
+      const seen = v.checks.nonceFreshOk === false;
       showHeroResult(replay, v, seen
-        ? 'Replay rejected: this nonce and one-time XMSS leaf are already spent; rebuild a fresh anchor to settle again.'
-        : 'Anchor not yet signed. Press Defend first.',
-        false);
-      // A replay is invalid by policy even if the static verifier checks pass.
-      if (seen && v.valid) setVerdict('hero-demo-verdict', 'Replay rejected: nonce already spent. A fresh anchor is required.', false);
+        ? 'Replay rejected: this nonce and one-time hash-signature leaf are already spent; rebuild a fresh anchor to settle again.'
+        : 'Replay was not consumed by the production registry.',
+        !seen);
     });
   }
 

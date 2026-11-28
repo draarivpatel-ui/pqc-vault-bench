@@ -9,6 +9,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
+const { webcrypto } = require('node:crypto');
 
 const Q = require('../src/qday-aevum.js');
 
@@ -345,7 +347,7 @@ test('Q17: buildAddChainParams and wallet helpers work with mock EIP-1193 provid
       }
       if (req.method === 'eth_sendTransaction') {
         assert.equal(req.params[0].to, Q.CONTRACTS.tUSD8.address);
-        assert.equal(req.params[0].data, anchor.payload.calldata);
+        assert.equal(req.params[0].data, walletAnchor.payload.calldata);
         return fakeTxHash;
       }
       throw new Error('unexpected method: ' + req.method);
@@ -357,7 +359,14 @@ test('Q17: buildAddChainParams and wallet helpers work with mock EIP-1193 provid
   assert.equal(conn.account, TEST_PAYER);
   assert.equal(conn.onAevum, false);
 
-  const tx = await Q.sendTusd8Transfer(mockProvider, anchor);
+  const walletAnchor = Q.createSettlementAnchor({
+    payer: TEST_PAYER,
+    merchant: TEST_MERCHANT,
+    amountTusd8: '10',
+    spendCapTusd8: '50',
+    seed: 'wallet-submit'
+  });
+  const tx = await Q.sendTusd8Transfer(mockProvider, walletAnchor);
   assert.equal(tx.simulated, false);
   assert.equal(tx.status, 'submitted');
   assert.equal(tx.txHash, fakeTxHash);
@@ -452,7 +461,7 @@ test('Q22: a swapped txRequest is rejected and the send uses the verified payloa
       throw new Error('unexpected ' + req.method);
     }
   };
-  const anchor = baseAnchor();
+  const anchor = baseAnchor({ nonce: '0x' + '22'.repeat(16) });
   const res = await Q.sendTusd8Transfer(mock, anchor);
   const spend = sent.find(x => typeof x === 'object' && x.data);
   assert.equal(spend.data, anchor.payload.calldata);
@@ -516,9 +525,9 @@ test('Q25: display strings must match raw base units and addresses must be valid
   assert.equal(r3.checks.tokenOk, false);
 });
 
-test('Q26: verifySettlementAnchor reports all seventeen checks and passes a clean anchor', () => {
+test('Q26: verifySettlementAnchor reports all eighteen checks and passes a clean anchor', () => {
   const r = Q.verifySettlementAnchor(baseAnchor());
-  assert.equal(Object.keys(r.checks).length, 17);
+  assert.equal(Object.keys(r.checks).length, 18);
   assert.equal(r.valid, true);
   for (const [k, v] of Object.entries(r.checks)) assert.equal(v, true, k);
   assert.equal(r.errors.length, 0);
@@ -825,4 +834,315 @@ test('Q47: live randomness has no insecure fallback and default anchors are dist
   const b = Q.createSettlementAnchor({ payer: TEST_PAYER, merchant: TEST_MERCHANT, amountTusd8: '10', spendCapTusd8: '50', seed: 'entropy-a' });
   assert.notEqual(a.payload.nonce, b.payload.nonce);
   assert.notEqual(a.payload.xmssRoot, b.payload.xmssRoot);
+});
+
+test('Q48: production replay registry accepts one anchor and rejects its exact replay', () => {
+  assert.equal(typeof Q.createSettlementReplayRegistry, 'function');
+  assert.equal(typeof Q.consumeSettlementAnchor, 'function');
+  const registry = Q.createSettlementReplayRegistry();
+  const anchor = baseAnchor({ nonce: '0x' + '48'.repeat(16) });
+  const first = Q.consumeSettlementAnchor(anchor, { replayRegistry: registry });
+  assert.equal(first.valid, true);
+  assert.equal(first.consumed, true);
+  const repeat = Q.verifySettlementAnchor(anchor, { replayRegistry: registry });
+  assert.equal(repeat.valid, false);
+  assert.equal(repeat.checks.nonceFreshOk, false);
+  assert.match(repeat.errors.join(';'), /replayed settlement nonce/);
+  const second = Q.consumeSettlementAnchor(anchor, { replayRegistry: registry });
+  assert.equal(second.valid, false);
+  assert.equal(second.consumed, false);
+});
+
+test('Q49: sendTusd8Transfer consumes a settlement nonce by default and rejects resubmission', async () => {
+  const anchor = baseAnchor({ nonce: '0x' + '49'.repeat(16) });
+  const first = await Q.sendTusd8Transfer(null, anchor);
+  assert.equal(first.simulated, true);
+  await assert.rejects(
+    () => Q.sendTusd8Transfer(null, anchor),
+    /replayed settlement nonce/
+  );
+  const check = Q.verifySettlementAnchor(anchor);
+  assert.equal(check.valid, false);
+  assert.equal(check.checks.nonceFreshOk, false);
+});
+
+function mockAevumProvider(calls, options) {
+  const opts = options || {};
+  return {
+    async request(req) {
+      calls.push(req);
+      if (req.method === 'wallet_switchEthereumChain') {
+        if (opts.switchError) {
+          const err = new Error(opts.switchError);
+          if (opts.switchErrorCode !== undefined) err.code = opts.switchErrorCode;
+          throw err;
+        }
+        return null;
+      }
+      if (req.method === 'eth_chainId') return opts.chainHex || Q.NETWORK.chainIdHex;
+      if (req.method === 'eth_sendTransaction') {
+        if (opts.sendError) throw new Error(opts.sendError);
+        return opts.txHash || ('0x' + 'cd'.repeat(32));
+      }
+      throw new Error('unexpected method: ' + req.method);
+    }
+  };
+}
+
+test('Q50: settlement nonce shape requires whole bytes', () => {
+  for (const bad of [
+    '0x' + 'ab'.repeat(8) + '0',
+    '0x' + 'ab'.repeat(31) + '0',
+    '0x' + 'abc' + 'ab'.repeat(7)
+  ]) {
+    assert.equal((bad.length - 2) % 2, 1, 'fixture must be odd-length hex');
+    assert.throws(() => baseAnchor({ nonce: bad }), TypeError, bad.slice(0, 18));
+  }
+  const anchor = baseAnchor({ nonce: '0x' + '50'.repeat(16) });
+  const tampered = JSON.parse(JSON.stringify(anchor));
+  tampered.payload.nonce = '0x' + 'ab'.repeat(8) + '0';
+  const r = Q.verifySettlementAnchor(tampered);
+  assert.equal(r.valid, false);
+  assert.equal(r.checks.nonceOk, false);
+  const nineByte = baseAnchor({ nonce: '0x' + 'ab'.repeat(9) });
+  assert.match(nineByte.payload.nonce, Q.NONCE_RE);
+});
+
+test('Q51: uppercase and lowercase nonce aliases share one consumed registry key', () => {
+  const registry = Q.createSettlementReplayRegistry();
+  const anchor = baseAnchor({ nonce: '0x' + 'aB'.repeat(16) });
+  assert.equal(anchor.payload.nonce, '0x' + 'ab'.repeat(16));
+  const first = Q.consumeSettlementAnchor(anchor, { replayRegistry: registry });
+  assert.equal(first.valid, true);
+  assert.equal(first.consumed, true);
+  assert.equal(registry.hasNonce('0x' + 'AB'.repeat(16)), true);
+
+  const alias = JSON.parse(JSON.stringify(anchor));
+  alias.payload.nonce = '0x' + anchor.payload.nonce.slice(2).toUpperCase();
+  const replay = Q.verifySettlementAnchor(alias, { replayRegistry: registry });
+  assert.equal(replay.valid, false);
+  assert.equal(replay.checks.nonceFreshOk, false);
+  assert.match(replay.errors.join(';'), /replayed settlement nonce/);
+});
+
+test('Q52: duplicate sends never reach the wallet twice and the send uses the verified snapshot', async () => {
+  const calls = [];
+  const provider = mockAevumProvider(calls);
+  const anchor = baseAnchor({ nonce: '0x' + '52'.repeat(16) });
+  const first = await Q.sendTusd8Transfer(provider, anchor);
+  assert.equal(first.status, 'submitted');
+  assert.equal(calls.filter(c => c.method === 'eth_sendTransaction').length, 1);
+
+  await assert.rejects(
+    () => Q.sendTusd8Transfer(provider, anchor),
+    /replayed settlement nonce/
+  );
+  assert.equal(calls.filter(c => c.method === 'eth_sendTransaction').length, 1);
+
+  const attacker = '0x0000000000000000000000000000000000000999';
+  const victim = baseAnchor({ nonce: '0x' + '5b'.repeat(16) });
+  const verifiedPayer = victim.payload.payer;
+  const verifiedCalldata = victim.payload.calldata;
+  const mutationCalls = [];
+  let mutated = false;
+  const mutatingProvider = {
+    async request(req) {
+      mutationCalls.push(req);
+      if (req.method === 'wallet_switchEthereumChain') return null;
+      if (req.method === 'eth_chainId') {
+        if (!mutated) {
+          victim.payload.payer = attacker;
+          victim.payload.calldata = Q.encodeTransfer(attacker, 1n);
+          mutated = true;
+        }
+        return Q.NETWORK.chainIdHex;
+      }
+      if (req.method === 'eth_sendTransaction') return '0x' + 'cd'.repeat(32);
+      throw new Error('unexpected method: ' + req.method);
+    }
+  };
+  const submitted = await Q.sendTusd8Transfer(mutatingProvider, victim);
+  assert.equal(mutated, true, 'fixture must mutate the caller anchor after verification');
+  const sent = mutationCalls.find(c => c.method === 'eth_sendTransaction');
+  assert.equal(sent.params[0].from, verifiedPayer);
+  assert.equal(sent.params[0].data, verifiedCalldata);
+  assert.notEqual(sent.params[0].from, attacker);
+  assert.notEqual(sent.params[0].data, victim.payload.calldata);
+  assert.equal(submitted.data, verifiedCalldata);
+});
+
+test('Q53: sendTusd8Transfer cannot be moved into an isolated caller-supplied registry', async () => {
+  const isolated = Q.createSettlementReplayRegistry();
+  const anchor = baseAnchor({ nonce: '0x' + '53'.repeat(16) });
+  const first = await Q.sendTusd8Transfer(null, anchor, { replayRegistry: isolated });
+  assert.equal(first.simulated, true);
+  assert.equal(isolated.size, 0, 'caller-supplied registry must not receive the send-path consumption');
+  const defaultCheck = Q.verifySettlementAnchor(anchor);
+  assert.equal(defaultCheck.valid, false);
+  assert.equal(defaultCheck.checks.nonceFreshOk, false);
+
+  await assert.rejects(
+    () => Q.sendTusd8Transfer(null, anchor, { replayRegistry: Q.createSettlementReplayRegistry() }),
+    /replayed settlement nonce/
+  );
+});
+
+test('Q54: sendTusd8Transfer never accepts a caller-supplied deadline clock', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const anchor = baseAnchor({
+    nonce: '0x' + '54'.repeat(16),
+    deadlineUnix: now - 5
+  });
+  const pureCheck = Q.verifySettlementAnchor(anchor, { nowUnix: now - 10 });
+  assert.equal(pureCheck.valid, true, 'pure verification keeps its deterministic test clock seam');
+  await assert.rejects(
+    () => Q.sendTusd8Transfer(null, anchor, { nowUnix: now - 10 }),
+    /invalid settlement anchor: settlement deadline missing or already expired/
+  );
+});
+
+test('Q55: a definite pre-broadcast chain failure still spends that one anchor attempt', async () => {
+  const calls = [];
+  const provider = mockAevumProvider(calls, { chainHex: '0x1' });
+  const anchor = baseAnchor({ nonce: '0x' + '55'.repeat(16) });
+  await assert.rejects(
+    () => Q.sendTusd8Transfer(provider, anchor),
+    /wallet is on chain 1/
+  );
+  assert.equal(calls.some(c => c.method === 'eth_sendTransaction'), false);
+  const spent = Q.verifySettlementAnchor(anchor);
+  assert.equal(spent.valid, false);
+  assert.equal(spent.checks.nonceFreshOk, false);
+  await assert.rejects(
+    () => Q.sendTusd8Transfer(null, anchor),
+    /replayed settlement nonce/
+  );
+});
+
+function loadQdayUiHarness() {
+  class FakeClassList {
+    constructor() { this.values = new Set(); }
+    add(...names) { names.forEach(n => this.values.add(n)); }
+    remove(...names) { names.forEach(n => this.values.delete(n)); }
+    toggle(name, force) {
+      const on = force === undefined ? !this.values.has(name) : !!force;
+      if (on) this.values.add(name); else this.values.delete(name);
+      return on;
+    }
+    contains(name) { return this.values.has(name); }
+  }
+  class FakeElement {
+    constructor(idOrTag) {
+      this.id = idOrTag || '';
+      this.tagName = String(idOrTag || 'div').toUpperCase();
+      this.children = [];
+      this.style = {};
+      this.attributes = {};
+      this.classList = new FakeClassList();
+      this.listeners = {};
+      this.value = '';
+      this.textContent = '';
+      this.innerHTML = '';
+      this.className = '';
+      this.disabled = false;
+      this.checked = false;
+      this.selectedIndex = 0;
+      this.options = [{ value: 'x' }];
+    }
+    addEventListener(type, fn) { (this.listeners[type] || (this.listeners[type] = [])).push(fn); }
+    removeEventListener(type, fn) {
+      this.listeners[type] = (this.listeners[type] || []).filter(f => f !== fn);
+    }
+    async dispatch(type, event) {
+      for (const fn of (this.listeners[type] || [])) await fn(event || {});
+    }
+    appendChild(child) { this.children.push(child); return child; }
+    setAttribute(name, value) { this.attributes[name] = String(value); }
+    getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null; }
+    getBoundingClientRect() { return { left: 0, top: 0, width: 10, height: 10 }; }
+    querySelector() { return new FakeElement('child'); }
+    querySelectorAll() { return []; }
+  }
+  const elements = new Map();
+  const element = id => {
+    if (!elements.has(id)) elements.set(id, new FakeElement(id));
+    return elements.get(id);
+  };
+  const documentListeners = {};
+  const documentObject = {
+    documentElement: new FakeElement('html'),
+    body: new FakeElement('body'),
+    getElementById: element,
+    createElement: tag => new FakeElement(tag),
+    createElementNS: (_ns, tag) => new FakeElement(tag),
+    querySelectorAll: () => [],
+    addEventListener(type, fn) { (documentListeners[type] || (documentListeners[type] = [])).push(fn); }
+  };
+  const context = {
+    console,
+    crypto: webcrypto,
+    document: documentObject,
+    location: { hash: '' },
+    getComputedStyle: () => ({ getPropertyValue: () => '#000000' }),
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    Event: class FakeEvent { constructor(type) { this.type = type; } },
+    URL,
+    Blob: class FakeBlob {},
+    navigator: {}
+  };
+  context.window = context;
+  context.window.addEventListener = function (type, fn) {
+    const listeners = this.windowListeners || (this.windowListeners = {});
+    (listeners[type] || (listeners[type] = [])).push(fn);
+  };
+  vm.createContext(context);
+  for (const rel of ['src/pqc.js', 'src/qday-aevum.js']) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, rel), 'utf8'), context, { filename: rel });
+  }
+  let app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+  const tail = '  renderAll();\n})();\n';
+  assert.equal(app.endsWith(tail), true, 'test harness can replace the full-page render entry point');
+  app = app.slice(0, -tail.length) +
+    '  window.__qdayTestHooks = { buildQdayAnchorFromUI };\n})();\n';
+  vm.runInContext(app, context, { filename: 'app.js' });
+  return { context, element, documentListeners };
+}
+
+test('Q56: the UI send handler guards in-flight sends and never submits a stale anchor', async () => {
+  const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+  assert.match(app, /let qdaySendInFlight = false;/);
+  assert.match(app, /if \(qdaySendInFlight\) return;/);
+  assert.match(app, /qdaySendInFlight = true;/);
+  assert.match(app, /sendButton\.disabled = true;/);
+  assert.match(app, /finally \{[\s\S]*qdaySendInFlight = false;/);
+  assert.match(app, /finally \{[\s\S]*sendButton\.disabled = false;/);
+
+  const harness = loadQdayUiHarness();
+  const HQ = harness.context.QDayAevum;
+  harness.element('qday-account').value = HQ.DEMO_ADDRESSES.payer;
+  harness.element('qday-merchant').value = HQ.DEMO_ADDRESSES.merchant;
+  harness.element('qday-amount').value = '25';
+  harness.element('qday-cap').value = '100';
+  harness.element('qday-kem-param').value = 'ML-KEM-768';
+  harness.element('kem-seed').value = 'q56-ui-fixture';
+  harness.context.__qdayTestHooks.buildQdayAnchorFromUI();
+  assert.match(harness.element('qday-verdict').textContent, /^Verified: 25 tUSD8/);
+
+  const sendCalls = [];
+  const originalSend = HQ.sendTusd8Transfer;
+  HQ.sendTusd8Transfer = async (...args) => {
+    sendCalls.push(args);
+    return originalSend(...args);
+  };
+  harness.element('qday-amount').value = '200';
+  await harness.element('qday-send').dispatch('click');
+  assert.equal(sendCalls.length, 0, 'failed rebuild invalidated the prior anchor before wallet submission');
+  assert.match(harness.element('qday-verdict').textContent, /^Input error:/);
+  assert.doesNotMatch(harness.element('qday-verdict').textContent, /Simulated tUSD8 settlement/);
+
+  harness.element('qday-amount').value = '25';
+  await harness.element('qday-send').dispatch('click');
+  assert.equal(sendCalls.length, 1, 'a successful current rebuild still submits normally');
+  assert.equal(sendCalls[0][1].payload.amountTusd8, '25');
 });

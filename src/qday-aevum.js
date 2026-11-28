@@ -5,7 +5,7 @@
  * - Official QDay Aevum testnet network and tUSD8 contract constants
  * - Pure JS ERC-20 ABI encoders and decoders (balanceOf, decimals, symbol, name, totalSupply, transfer, approve)
  * - Post-Quantum Vault Settlement Anchor binding ML-KEM / ML-DSA risk attestation
- *   and an XMSS hash-based signature to a tUSD8 testnet settlement payload
+ *   and a simplified educational XMSS-style hash signature to a tUSD8 testnet settlement payload
  * - Read-only JSON-RPC client with graceful offline simulation fallback
  * - EIP-1193 wallet helpers (wallet_addEthereumChain, wallet_switchEthereumChain, eth_sendTransaction)
  *
@@ -229,20 +229,54 @@
 
   // ---- Canonical SHA-256 commitments & PQC Vault Settlement Anchor --------
 
-  const NONCE_RE = /^0x[0-9a-fA-F]{16,64}$/;
-  // Session registry of XMSS roots minted by this module. Verification of an
+  const NONCE_RE = /^0x(?:[0-9a-fA-F]{2}){8,32}$/;
+  // Session registry of signing-tree roots minted by this module. Verification of an
   // anchor that was not built here (for example a tree rebuilt from the public
   // demo seed by an attacker) fails rootIssuedOk. This is a UI/demo settlement
   // flow, so anchors are always created and verified within one session.
   const issuedRoots = new Set();
   const ANCHOR_XMSS_HEIGHT = 2;
+  // Stable wire label for the workbench's simplified educational XMSS-style
+  // construction. It is not a claim of RFC 8391 interoperability.
   const ANCHOR_XMSS_SCHEME = 'XMSS-SHA256-WOTS16';
+
+  function normalizeReplayNonce(nonce) {
+    return String(nonce || '').trim().toLowerCase();
+  }
+
+  // Production consumed-nonce registry. The verifier reads it, while
+  // consumeSettlementAnchor and the send path mark a valid nonce as spent.
+  function createSettlementReplayRegistry() {
+    const consumedNonces = new Set();
+    return {
+      hasNonce(nonce) {
+        return consumedNonces.has(normalizeReplayNonce(nonce));
+      },
+      consumeNonce(nonce) {
+        const key = normalizeReplayNonce(nonce);
+        if (!NONCE_RE.test(key) || consumedNonces.has(key)) return false;
+        consumedNonces.add(key);
+        return true;
+      },
+      get size() { return consumedNonces.size; }
+    };
+  }
+
+  const defaultSettlementReplayRegistry = createSettlementReplayRegistry();
+
+  function resolveSettlementReplayRegistry(registry) {
+    if (registry === undefined) return defaultSettlementReplayRegistry;
+    if (!registry || typeof registry.hasNonce !== 'function' || typeof registry.consumeNonce !== 'function') {
+      throw new TypeError('replayRegistry must implement hasNonce and consumeNonce');
+    }
+    return registry;
+  }
 
   // Random nonce for replay resistance. Callers that need reproducible
   // vectors pass opts.nonce explicitly; the default is fresh entropy.
   function randomHexBytes(n) {
     // Fail closed if no CSPRNG exists. Predictable Math.random bytes must never
-    // become a replay-resistant nonce or an XMSS signing seed.
+    // become a replay-resistant nonce or a signing-tree seed.
     return '0x' + P.bytesToHex(P.secureRandomBytes(n));
   }
 
@@ -328,11 +362,11 @@
       riskInput: opts.riskInput
     });
 
-    // Each anchor gets its own XMSS tree with fresh, unguessable entropy. The
+    // Each anchor gets its own XMSS-style tree with fresh, unguessable entropy. The
     // public demo seed is used only for reproducible attestation vectors, never
     // for a signing key: otherwise anyone who reads the source could rebuild
     // the tree, sign at leaf 0 and produce an "accepted" anchor. A one-shot
-    // tree also means no WOTS+ leaf is ever reused across settlements.
+    // tree also means no simplified one-time leaf is ever reused across settlements.
     // Callers building deterministic vectors may pass opts.xmssSeed explicitly.
     const xmssSeed = opts.xmssSeed !== undefined
       ? String(opts.xmssSeed)
@@ -340,7 +374,7 @@
     const calldata = encodeTransfer(merchant, amountRaw);
     const xmss = P.XMSS({ height: ANCHOR_XMSS_HEIGHT, seed: xmssSeed + ':qday-anchor-xmss' });
 
-    // The payload declares the vault XMSS root and the exact leaf consumed by
+    // The payload declares the vault signing-tree root and the exact leaf consumed by
     // this signature. Both are covered by receiptHash, so a signature from a
     // foreign tree or a different leaf fails the binding checks.
     const payload = {
@@ -397,9 +431,13 @@
     };
   }
 
+  // Pure verification keeps replayRegistry and nowUnix injectable only as a
+  // deterministic unit-test seam. The wallet submission path never forwards
+  // either caller-controlled value across its trust boundary.
   function verifySettlementAnchor(anchor, options) {
     const opts = options || {};
     const nowUnix = opts.nowUnix !== undefined ? Number(opts.nowUnix) : Math.floor(Date.now() / 1000);
+    const replayRegistry = resolveSettlementReplayRegistry(opts.replayRegistry);
     const errors = [];
     const checks = {
       chainOk: false,
@@ -408,6 +446,7 @@
       addressesOk: false,
       displayOk: false,
       nonceOk: false,
+      nonceFreshOk: false,
       deadlineOk: false,
       spendCapOk: false,
       calldataOk: false,
@@ -448,6 +487,18 @@
     checks.nonceOk = typeof p.nonce === 'string' && NONCE_RE.test(p.nonce);
     if (!checks.nonceOk) errors.push('missing or malformed settlement nonce');
 
+    let nonceConsumed = false;
+    if (checks.nonceOk) {
+      try {
+        nonceConsumed = replayRegistry.hasNonce(p.nonce) === true;
+      } catch (err) {
+        nonceConsumed = true;
+        errors.push('replay registry lookup failed: ' + err.message);
+      }
+    }
+    checks.nonceFreshOk = checks.nonceOk && !nonceConsumed;
+    if (checks.nonceOk && !checks.nonceFreshOk) errors.push('replayed settlement nonce');
+
     checks.deadlineOk = Number.isInteger(p.deadlineUnix) && p.deadlineUnix > 0 && p.deadlineUnix >= nowUnix;
     if (!checks.deadlineOk) errors.push('settlement deadline missing or already expired');
 
@@ -484,7 +535,7 @@
       errors.push('attestation verification error: ' + err.message);
     }
 
-    // The declared XMSS root in the payload binds the signature to a specific
+    // The declared signing-tree root in the payload binds the signature to a specific
     // vault identity; a signature from any other tree fails here.
     checks.xmssRootOk = p.xmssScheme === ANCHOR_XMSS_SCHEME &&
       Number.isInteger(p.xmssHeight) && p.xmssHeight > 0 && p.xmssHeight <= 20 &&
@@ -492,13 +543,13 @@
       ('0x' + String(sig.root)) === p.xmssRoot &&
       Array.isArray(sig.proof) && sig.proof.length === p.xmssHeight &&
       Number.isInteger(sig.index) && sig.index >= 0 && sig.index < (1 << p.xmssHeight);
-    if (!checks.xmssRootOk) errors.push('XMSS root, height or leaf index not bound to the payload');
+    if (!checks.xmssRootOk) errors.push('signing-tree root, height or leaf index not bound to the payload');
 
     // Only trees minted by this module in the current session are trusted.
     // An attacker who rebuilds a tree from the public demo seed cannot inject
     // an anchor whose root was never issued here.
     checks.rootIssuedOk = typeof p.xmssRoot === 'string' && issuedRoots.has(p.xmssRoot);
-    if (!checks.rootIssuedOk) errors.push('XMSS root was not issued by this settlement session');
+    if (!checks.rootIssuedOk) errors.push('signing-tree root was not issued by this settlement session');
 
     // The leaf consumed by this signature is declared in the canonical payload
     // and covered by receiptHash, so a swapped leaf or a reused-key forgery
@@ -506,7 +557,7 @@
     checks.leafBindingOk = Number.isInteger(p.xmssLeaf) &&
       p.xmssLeaf >= 0 && p.xmssLeaf < (1 << p.xmssHeight) &&
       sig.index === p.xmssLeaf;
-    if (!checks.leafBindingOk) errors.push('XMSS leaf index not bound to the payload');
+    if (!checks.leafBindingOk) errors.push('signing-tree leaf index not bound to the payload');
 
     try {
       const tx = anchor.txRequest;
@@ -539,13 +590,42 @@
       const merkleOk = checks.xmssRootOk &&
         P.verifyMerkleProof(sig.leaf, sig.proof, p.xmssRoot.slice(2), sig.index, p.xmssHeight);
       checks.pqcSignatureOk = !!(wotsOk && merkleOk);
-      if (!checks.pqcSignatureOk) errors.push('XMSS/WOTS+ signature or Merkle authentication path failed');
+      if (!checks.pqcSignatureOk) errors.push('simplified XMSS-style/WOTS-style signature or Merkle authentication path failed');
     } catch (err) {
       errors.push('signature verification error: ' + err.message);
     }
 
     const valid = Object.values(checks).every(Boolean);
     return { valid, checks, errors, nowUnix };
+  }
+
+  // Verify and consume a settlement nonce in one synchronous production step.
+  // Consumption is deliberately part of the settlement path rather than a demo
+  // side Set: once a valid anchor is presented for settlement, its exact nonce
+  // cannot be presented again in the same registry.
+  function consumeSettlementAnchor(anchor, options) {
+    const opts = options || {};
+    const replayRegistry = resolveSettlementReplayRegistry(opts.replayRegistry);
+    const verification = verifySettlementAnchor(anchor, Object.assign({}, opts, { replayRegistry }));
+    const outcome = Object.assign({}, verification, { consumed: false });
+    if (!verification.valid) return outcome;
+
+    let consumed = false;
+    try {
+      consumed = replayRegistry.consumeNonce(anchor.payload.nonce) === true;
+    } catch (err) {
+      outcome.errors = verification.errors.concat('replay registry consume failed: ' + err.message);
+    }
+    if (!consumed) {
+      outcome.valid = false;
+      outcome.checks = Object.assign({}, verification.checks, { nonceFreshOk: false });
+      if (!outcome.errors.some(e => /replayed settlement nonce/.test(e))) {
+        outcome.errors = outcome.errors.concat('replayed settlement nonce');
+      }
+      return outcome;
+    }
+    outcome.consumed = true;
+    return outcome;
   }
 
   // ---- JSON-RPC read-only client + deterministic simulation fallback ------
@@ -778,8 +858,31 @@
     }
   }
 
-  async function sendTusd8Transfer(provider, anchor) {
-    const verification = verifySettlementAnchor(anchor);
+  function deepFreeze(value) {
+    if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
+    Object.freeze(value);
+    for (const key of Object.keys(value)) deepFreeze(value[key]);
+    return value;
+  }
+
+  function settlementAnchorSnapshot(anchor) {
+    if (!anchor || typeof anchor !== 'object') return anchor;
+    const copy = typeof structuredClone === 'function'
+      ? structuredClone(anchor)
+      : JSON.parse(JSON.stringify(anchor));
+    return deepFreeze(copy);
+  }
+
+  async function sendTusd8Transfer(provider, anchor, options) {
+    // Wallet submission always uses the module-trusted session registry and
+    // the real wall clock. The third argument is tolerated for API stability
+    // but intentionally never forwarded into consumption.
+    void options;
+    const verifiedSnapshot = settlementAnchorSnapshot(anchor);
+    const verification = consumeSettlementAnchor(verifiedSnapshot, {
+      replayRegistry: defaultSettlementReplayRegistry,
+      nowUnix: Math.floor(Date.now() / 1000)
+    });
     if (!verification.valid) {
       throw new Error('refusing transfer for invalid settlement anchor: ' + verification.errors.join('; '));
     }
@@ -787,7 +890,7 @@
     // the payload calldata. txRequest is display metadata, not the spend input.
     if (!provider || typeof provider.request !== 'function') {
       const simId = sha256Hex0x(
-        anchor.receiptHash + ':' + anchor.commitmentHash + ':' + anchor.payload.nonce,
+        verifiedSnapshot.receiptHash + ':' + verifiedSnapshot.commitmentHash + ':' + verifiedSnapshot.payload.nonce,
         'qday-sim-tx:'
       );
       return {
@@ -798,7 +901,7 @@
         explorerUrl: null,
         chainId: NETWORK.chainId,
         to: CONTRACTS.tUSD8.address,
-        data: anchor.payload.calldata,
+        data: verifiedSnapshot.payload.calldata,
         note: 'deterministic offline simulation; nothing was broadcast to chain ' + NETWORK.chainId
       };
     }
@@ -820,9 +923,9 @@
     const txHash = await provider.request({
       method: 'eth_sendTransaction',
       params: [{
-        from: anchor.payload.payer,
+        from: verifiedSnapshot.payload.payer,
         to: CONTRACTS.tUSD8.address,
-        data: anchor.payload.calldata,
+        data: verifiedSnapshot.payload.calldata,
         value: '0x0'
       }]
     });
@@ -834,7 +937,7 @@
       explorerUrl: /^0x[0-9a-fA-F]{64}$/.test(String(txHash)) ? explorerTxUrl(txHash) : NETWORK.explorerUrl,
       chainId: NETWORK.chainId,
       to: CONTRACTS.tUSD8.address,
-      data: anchor.payload.calldata
+      data: verifiedSnapshot.payload.calldata
     };
   }
 
@@ -870,7 +973,9 @@
     canonicalString,
     buildVaultAttestation,
     createSettlementAnchor,
+    createSettlementReplayRegistry,
     verifySettlementAnchor,
+    consumeSettlementAnchor,
     rpcCall,
     simulateTestnetProbe,
     probeTestnet,

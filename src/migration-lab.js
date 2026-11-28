@@ -10,8 +10,8 @@
  *    spec derivations and cost model in parammatrix.js and from live
  *    engine output; nothing is copied from a table.
  * 2. An adversarial tamper and forgery replay matrix that executes
- *    real engine operations (ML-KEM implicit rejection, WOTS+
- *    checksum and chain tamper, XMSS foreign-tree and leaf-exhaustion
+ *    real engine operations (ML-KEM implicit rejection, simplified WOTS-style
+ *    checksum and chain tamper, XMSS-style foreign-tree and leaf-exhaustion
  *    rejection, QDay tUSD8 anchor binding checks) and returns
  *    structured fail-closed proof records.
  * 3. A #pqc= URL-hash bookmark codec that normalizes every workbench
@@ -78,12 +78,12 @@
       summary: 'Classical signature plus an ML-DSA-65 signature leg.'
     }),
     'stateful-xmss-vault': Object.freeze({
-      label: 'Stateful XMSS vault',
+      label: 'Stateful XMSS-style vault',
       family: 'hash-stateful',
       pqComponent: 'XMSS-SHA256-WOTS16',
       nistCategory: null,
       stateful: true,
-      summary: 'Merkle vault of one-time WOTS+ keys; state is consumed per settlement.'
+      summary: 'Merkle vault of one-time simplified WOTS-style keys; state is consumed per settlement.'
     }),
     'stateless-slhdsa-128s': Object.freeze({
       label: 'Stateless SLH-DSA-128s',
@@ -174,7 +174,7 @@
   }
 
   // Exact XMSS signature size for the workbench construction: the
-  // WOTS+ signature is WOTS_LEN chains of 32 bytes, the authentication
+  // simplified WOTS-style signature is WOTS_LEN chains of 32 bytes, the authentication
   // path is one 32-byte node per level, plus the 32-byte leaf and a
   // 4-byte index. Matches analysis.hashSignatureSizes at every height.
   function xmssSignatureBytes(height) {
@@ -188,7 +188,7 @@
 
   // Exact SHA-256 call counts for the workbench XMSS construction at a
   // given tree height and message, mirroring the code paths in pqc.js:
-  // keygen builds leafCount WOTS+ public keys (WOTS_LEN chains of
+  // keygen builds leafCount simplified WOTS-style public keys (WOTS_LEN chains of
   // WOTS_W - 1 hashes plus one pkHash) and leafCount - 1 Merkle merges;
   // sign reveals sum(digits) chain steps; verify completes
   // sum(WOTS_W - 1 - digits) steps plus the pkHash and one Merkle merge
@@ -575,11 +575,11 @@
       record('kem', 'kem-wrong-key', 'ciphertext replayed under a foreign key', 'dk from a different seed', 'MLKEM.decapsulate', 'fail-closed', !P.bytesEqual(dec, enc.sharedSecret), ['fo-implicit-rejection'], 'foreign decapsulation key produces a different secret');
     }
 
-    // ---- WOTS+: checksum and chain integrity --------------------
+    // ---- simplified WOTS-style checksum and chain integrity --------------------
     const kp = P.wotsGenerate(seed + ':wots');
     const msg = 'treasury-settlement-7701';
     const wsig = P.wotsSign(msg, kp);
-    record('control', 'wots-clean-signature', 'honest WOTS+ signature verifies', 'none', 'wotsVerify', 'accept', !P.wotsVerify(msg, wsig.signature, kp.pkHash), [], '67 chains plus checksum agree');
+    record('control', 'wots-clean-signature', 'honest simplified WOTS-style signature verifies', 'none', 'wotsVerify', 'accept', !P.wotsVerify(msg, wsig.signature, kp.pkHash), [], '67 chains plus checksum agree');
 
     {
       // Downgrade forgery attempt: push a signature chain element one
@@ -591,7 +591,7 @@
       const forged = wsig.signature.slice();
       forged[idx] = P.wotsChain(wsig.signature[idx], wsig.chain[idx], 1, new Uint8Array([idx, 0]));
       const ok = P.wotsVerify(msg, forged, kp.pkHash);
-      record('wots', 'wots-chain-push', 'WOTS+ chain element advanced one step', 'signature[' + idx + '] pushed forward one hash', 'wotsVerify', 'fail-closed', !ok, ['wots-checksum'], 'a one-step downgrade still fails the checksum binding');
+      record('wots', 'wots-chain-push', 'simplified WOTS-style chain element advanced one step', 'signature[' + idx + '] pushed forward one hash', 'wotsVerify', 'fail-closed', !ok, ['wots-checksum'], 'a one-step downgrade still fails the checksum binding');
     }
     {
       const ok = P.wotsVerify(msg + ' ', wsig.signature, kp.pkHash);
@@ -619,11 +619,11 @@
       record('wots', 'wots-wrong-key', 'signature replayed against a foreign public key', 'pkHash from a different seed', 'wotsVerify', 'fail-closed', !ok, ['pk-binding'], 'chains terminate at the wrong public key hash');
     }
 
-    // ---- XMSS: foreign tree, index tamper, exhausted leaves -------
+    // ---- XMSS-style foreign tree, index tamper, exhausted leaves -------
     const treeA = P.XMSS({ height: 2, seed: seed + ':xmss-a' });
     const treeB = P.XMSS({ height: 2, seed: seed + ':xmss-b' });
     const xsig = treeA.sign('vault-release-1');
-    record('control', 'xmss-clean-signature', 'honest XMSS signature verifies', 'none', 'XMSS.verify', 'accept', !treeA.verify(xsig), [], 'leaf plus authentication path agree with the root');
+    record('control', 'xmss-clean-signature', 'honest XMSS-style signature verifies', 'none', 'XMSS.verify', 'accept', !treeA.verify(xsig), [], 'leaf plus authentication path agree with the root');
 
     {
       const ok = treeB.verify(xsig);
@@ -633,7 +633,7 @@
       const t = deepClone(xsig);
       t.index = 1;
       const ok = treeA.verify(t);
-      record('xmss', 'xmss-index-swap', 'claimed leaf index moved', 'signature.index 0 -> 1', 'XMSS.verify', 'fail-closed', !ok, ['leaf-binding'], 'index and WOTS+ leaf are bound together');
+      record('xmss', 'xmss-index-swap', 'claimed leaf index moved', 'signature.index 0 -> 1', 'XMSS.verify', 'fail-closed', !ok, ['leaf-binding'], 'index and simplified WOTS-style leaf are bound together');
     }
     {
       const t = deepClone(xsig);
@@ -646,7 +646,7 @@
       const foreignLeaf = P.wotsGenerate(seed + ':wots-foreign');
       t.leaf = P.wotsPublicKeyHex(foreignLeaf);
       const ok = treeA.verify(t);
-      record('xmss', 'xmss-leaf-swap', 'declared leaf replaced by foreign leaf', 'leaf from another keypair', 'XMSS.verify', 'fail-closed', !ok, ['wots-leaf-binding'], 'the WOTS+ key and its Merkle leaf must be the same');
+      record('xmss', 'xmss-leaf-swap', 'declared leaf replaced by foreign leaf', 'leaf from another keypair', 'XMSS.verify', 'fail-closed', !ok, ['wots-leaf-binding'], 'the simplified WOTS-style key and its Merkle leaf must be the same');
     }
     {
       const ok = treeA.verify({});
@@ -665,7 +665,7 @@
     // ---- QDay tUSD8 anchor: binding, replay and forgery vectors ---
     const anchor = Q.createSettlementAnchor(anchorOpts);
     const clean = Q.verifySettlementAnchor(anchor, { nowUnix });
-    record('control', 'qday-clean-anchor', 'honest tUSD8 settlement anchor verifies', 'none', 'verifySettlementAnchor', 'accept', !clean.valid, [], 'all seventeen binding checks pass');
+    record('control', 'qday-clean-anchor', 'honest tUSD8 settlement anchor verifies', 'none', 'verifySettlementAnchor', 'accept', !clean.valid, [], 'all eighteen binding checks pass');
 
     {
       const t = deepClone(anchor);
@@ -698,13 +698,12 @@
       record('qday', 'qday-malformed-nonce', 'settlement nonce truncated', 'nonce -> 0x00', 'verifySettlementAnchor', 'fail-closed', !v.valid, ['nonceOk'], 'nonce must be 8 to 32 bytes of hex');
     }
     {
-      // Replay policy: a seen-nonce registry accepts the first
-      // presentation of a settlement and flags every repetition, even
-      // when the static verifier would still pass the anchor.
-      const seen = new Set();
-      const first = seen.has(anchor.payload.nonce); seen.add(anchor.payload.nonce);
-      const second = seen.has(anchor.payload.nonce);
-      record('qday', 'qday-replayed-nonce', 'identical anchor presented twice', 'nonce reused across settlements', 'settlement replay registry', 'fail-closed', !first && second, ['nonce-replay'], 'the first presentation is accepted; the repeat is flagged');
+      // Replay policy is exercised through the production consumption API,
+      // not a demonstration-only side registry.
+      const replayRegistry = Q.createSettlementReplayRegistry();
+      const first = Q.consumeSettlementAnchor(anchor, { nowUnix, replayRegistry });
+      const second = Q.consumeSettlementAnchor(anchor, { nowUnix, replayRegistry });
+      record('qday', 'qday-replayed-nonce', 'identical anchor presented twice', 'nonce reused across settlements', 'consumeSettlementAnchor', 'fail-closed', first.valid && first.consumed && !second.valid && second.checks.nonceFreshOk === false, ['nonceFreshOk'], 'the first presentation is accepted; the repeat is rejected by the production nonce registry');
     }
     {
       const t = deepClone(anchor);
@@ -727,7 +726,7 @@
     {
       // A signature from a standalone XMSS tree whose root was never
       // issued by the settlement session: rootIssuedOk fails even when
-      // the WOTS+ signature itself is internally consistent.
+      // the simplified WOTS-style signature itself is internally consistent.
       const foreign = P.XMSS({ height: 2, seed: seed + ':xmss-foreign-root' });
       const fsig = foreign.sign(anchor.receiptHash);
       const t = deepClone(anchor);
@@ -735,7 +734,7 @@
       t.payload.xmssLeaf = fsig.index;
       t.signature = fsig;
       const v = Q.verifySettlementAnchor(t, { nowUnix });
-      record('qday', 'qday-foreign-root', 'anchor resigned under a foreign XMSS tree', 'xmssRoot and signature replaced', 'verifySettlementAnchor', 'fail-closed', !v.valid, ['rootIssuedOk', 'receiptHashOk', 'commitmentHashOk'], 'only roots issued by this session are trusted');
+      record('qday', 'qday-foreign-root', 'anchor resigned under a foreign XMSS-style tree', 'xmssRoot and signature replaced', 'verifySettlementAnchor', 'fail-closed', !v.valid, ['rootIssuedOk', 'receiptHashOk', 'commitmentHashOk'], 'only roots issued by this session are trusted');
     }
 
     const expectedRejections = vectors.filter(v => v.expected === 'fail-closed').length;
@@ -1220,7 +1219,7 @@
       small.sign('a'); small.sign('b');
       let threw = false;
       try { small.sign('c'); } catch (err) { threw = true; }
-      push('st-xmss-exhaust', 'XMSS one-time leaf exhaustion throws', threw, 'two-leaf tree');
+      push('st-xmss-exhaust', 'XMSS-style one-time leaf exhaustion throws', threw, 'two-leaf tree');
     }
     {
       const kp2 = P.wotsGenerate('selftest:wots');
@@ -1229,7 +1228,7 @@
       let idx = -1;
       for (let i = 0; i < s2.chain.length; i++) { if (s2.chain[i] < P.WOTS_W - 1) { idx = i; break; } }
       forged[idx] = P.wotsChain(s2.signature[idx], s2.chain[idx], 1, new Uint8Array([idx, 0]));
-      push('st-wots-forge', 'WOTS+ downgrade forgery rejected', !P.wotsVerify('forgery-target', forged, kp2.pkHash), 'checksum blocks chain push');
+      push('st-wots-forge', 'simplified WOTS-style downgrade forgery rejected', !P.wotsVerify('forgery-target', forged, kp2.pkHash), 'checksum blocks chain push');
     }
     return out;
   }

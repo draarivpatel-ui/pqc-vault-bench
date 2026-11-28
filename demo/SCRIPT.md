@@ -3,7 +3,7 @@
 Narrated 1080p walkthrough of the post-quantum cryptography, UTXO
 quantum-migration and QDay Aevum testnet workbench: the hero
 defend/attack/replay demos, the NTT spectrum with its FIPS 203 zeta
-checks, a live ML-KEM-768 encapsulation, WOTS+ and XMSS signatures, the
+checks, a live ML-KEM-768 encapsulation, simplified WOTS-style and XMSS-style hash signatures, the
 Shor/Grover exposure analyzer, the eighteen-set FIPS parameter matrix,
 the QDay Aevum settlement anchor in offline simulation, the migration
 lab Pareto frontier and adversarial replay matrix, the audited SHA-256
@@ -56,7 +56,7 @@ aborts if the page ever leaves the demo origin.
 | --- | --- |
 | 0:00 - 0:20 | Header, hero stat pills and the live defend demo verdict. |
 | 0:20 - 0:55 | NTT spectrum and checks; ML-KEM-768 encapsulate run with handshake flow and error chart. |
-| 0:55 - 1:20 | WOTS+ sign and verify verdict; XMSS tree sign with authentication path view. |
+| 0:55 - 1:20 | simplified WOTS-style sign and verify verdict; simplified XMSS-style tree sign with authentication path view. |
 | 1:20 - 1:45 | Shor/Grover exposure analyzer and risk meter; FIPS 203/204/205 parameter matrix table and chart. |
 | 1:45 - 2:15 | QDay Aevum panel in offline simulation, settlement anchor build and seventeen-check verdict; migration lab frontier and adversarial replay. |
 | 2:15 - end | Audited brief self-tests; live verification card (457 Node tests, 0 honesty violations); close. |

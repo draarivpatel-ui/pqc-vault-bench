@@ -570,7 +570,9 @@
     }
 
     function encapsulate(ekBytes, seedStr) {
-      const m = xof(seedStr === undefined ? 'encaps-default-seed' : seedStr, 32, 'm');
+      // Seedless encapsulation is live key material and must be unpredictable.
+      // An explicit seed remains deterministic only for reproducible vectors.
+      const m = seedStr === undefined ? secureRandomBytes(32) : xof(seedStr, 32, 'm');
       const result = encapsInternal(ekBytes, m);
       const K = shakeKey(m, result.ciphertext, 'MLKEM-SSK');
       return {
@@ -635,9 +637,9 @@
   }
 
   // ============================================================
-  // Module 4: WOTS+ and XMSS (stateful hash-based signatures)
-  // A compact, fully deterministic Winternitz one-time signature
-  // scheme plus a Merkle tree of WOTS+ public keys. All hashes use
+  // Module 4: simplified WOTS-style and XMSS-style educational hash signatures
+  // A compact educational Winternitz-style one-time signature
+  // scheme plus a Merkle tree of simplified one-time public keys. All hashes use
   // the internal SHA-256, so the code stays dependency free.
   // ============================================================
   const WOTS_W = 16;          // Winternitz parameter (4 bits per chain step)
@@ -652,7 +654,7 @@
     return sha256(buf);
   }
 
-  // A WOTS+ hash chain is a plain iterated, address-separated hash. The
+  // A simplified Winternitz-style hash chain is a plain iterated, address-separated hash. The
   // secret seed is used only to derive the starting values, so a verifier
   // can recompute the public end of the chain from a signature element.
   function wotsChain(x, start, steps, address) {
@@ -822,7 +824,7 @@
       if (spent.size >= leafCount) throw new RangeError('XMSS key exhausted: all ' + leafCount + ' one-time keys used');
       let useIndex = index;
       if (opts.stateless) {
-        // Random-index stateless signing still must never reuse a WOTS+ leaf in
+        // Random-index stateless signing still must never reuse a one-time leaf in
         // this small educational tree. Because leafCount is a power of two,
         // masking a 32-bit CSPRNG word is exact and has no modulo bias.
         let found = -1;
