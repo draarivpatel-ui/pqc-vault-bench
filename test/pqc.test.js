@@ -586,6 +586,7 @@ test('108b: secure randomness is CSPRNG-only and stateless XMSS never reuses a l
     assert.equal(xmss.verify(sig, 'm' + i), true);
   }
   assert.equal(used.size, 4, 'every one-time leaf index must be distinct');
+  assert.equal(xmss.remaining, 0, 'stateless signing consumes remaining leaves');
   assert.throws(() => xmss.sign('too many'), /exhausted/);
 });
 

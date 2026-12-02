@@ -1,6 +1,6 @@
 # PQC Vault Bench
 
-A zero-dependency, interactive Post-Quantum Cryptography, UTXO Quantum-Migration, and QDay / Aevum Testnet (`tUSD8`) Workbench. Everything runs in the browser with plain JavaScript: no build step, no npm packages, and zero automatic background network calls (live Aevum testnet RPC queries run only when triggered explicitly).
+A zero-dependency, interactive Post-Quantum Cryptography, UTXO Quantum-Migration, and QDay / Aevum Testnet (`tUSD8`) Workbench. Everything runs in the browser with plain JavaScript: no build step, no runtime npm packages, and zero automatic background network calls (live Aevum testnet RPC queries run only when triggered explicitly).
 
 Live demo: https://aariv.xyz/pqc-vault-bench/
 
@@ -61,6 +61,13 @@ npm run test:qday         # 56 tests
 npm run test:matrix       # 106 tests
 npm run test:lab          # 148 tests
 npm run test:compliance   # 21 tests
+```
+
+Development-only property fuzzing uses the pinned `fast-check` devDependency. It is not part of the browser runtime:
+
+```
+npm ci --ignore-scripts
+npm run test:fuzz         # 5 property tests
 ```
 
 ## Library API

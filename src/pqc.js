@@ -870,7 +870,7 @@
       height: treeHeight, leafCount, root: rootHex, levels: tree.levels,
       sign, verify,
       get index() { return index; },
-      get remaining() { return leafCount - index; },
+      get remaining() { return leafCount - spent.size; },
       get spent() { return Array.from(spent); }
     };
   }
