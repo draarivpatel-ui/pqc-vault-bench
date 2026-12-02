@@ -2,7 +2,7 @@
 
 A zero-dependency, interactive Post-Quantum Cryptography, UTXO Quantum-Migration, and QDay / Aevum Testnet (`tUSD8`) Workbench. Everything runs in the browser with plain JavaScript: no build step, no npm packages, and zero automatic background network calls (live Aevum testnet RPC queries run only when triggered explicitly).
 
-Live demo: https://aariv.me/pqc-vault-bench/
+Live demo: https://aariv.xyz/pqc-vault-bench/
 
 ## What is inside
 
