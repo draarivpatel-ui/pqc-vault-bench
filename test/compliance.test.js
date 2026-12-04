@@ -186,12 +186,34 @@ test('COMPLIANCE 14: simulated sends are honestly labeled, never fabricated hash
   assert.match(app, /nothing broadcast/i);
 });
 
-test('COMPLIANCE 15: the favicon is a local asset, not a remote request', () => {
+test('COMPLIANCE 15: static browser hardening stays explicit and local', () => {
   const html = read('index.html');
   const m = html.match(/<link rel="icon" href="([^"]+)"/);
   assert.ok(m, 'a favicon link is required to avoid a 404');
-  assert.equal(/^(https?|data):/.test(m[1]), false);
-  assert.ok(fs.existsSync(path.join(root, m[1])), m[1] + ' must exist');
+  const embedded = m[1].match(/^data:image\/png;base64,([A-Za-z0-9+/=]+)$/);
+  assert.ok(embedded, 'the favicon is embedded as a data URL, so no favicon request can 404');
+  assert.deepEqual([...Buffer.from(embedded[1], 'base64').subarray(0, 8)],
+    [137, 80, 78, 71, 13, 10, 26, 10], 'png favicon data keeps the png signature');
+  for (const tag of html.match(/<meta\s+http-equiv=["']Content-Security-Policy["'][^>]*>/gi) || []) {
+    assert.equal(/frame-ancestors/i.test(tag), false,
+      'frame-ancestors is ignored inside a meta CSP');
+  }
+  assert.match(html, /<button\b(?=[^>]*id=["']judge-demo-run["'])(?=[^>]*type=["']button["'])[^>]*>/,
+    'the 30s judge demo button stays type=button outside any form submission path');
+  assert.match(html, /<div\b(?=[^>]*id=["']judge-proof["'])(?=[^>]*aria-live=["']polite["'])[^>]*>/,
+    'the judge proof card stays aria-live polite');
+
+  const css = read('style.css');
+  assert.match(css, /@media \(max-width: 900px\) \{[\s\S]*?\.hero \{ grid-template-columns: 1fr/,
+    'the hero grid collapses before mobile widths');
+  assert.match(css, /@media \(max-width: 900px\) \{[\s\S]*?\.grid-2 \{ grid-template-columns: 1fr/,
+    'two-column cards collapse before mobile widths');
+  assert.match(css, /\.table-wrap \{ overflow-x:\s*auto/, 'wide data tables stay inside scroll containers');
+  assert.match(css, /\.hero-chart, \.chart \{ overflow-x:\s*auto; \}/, 'wide charts stay inside scroll containers');
+  assert.match(css, /\.hero-panel, \.card, \.grid-2 > \* \{ min-width:\s*0; \}/,
+    'cards can shrink inside narrow mobile tracks');
+  assert.match(css, /\.hex-row code \{[\s\S]*?word-break:\s*break-all/,
+    'long hex rows wrap instead of widening the page');
 });
 
 test('COMPLIANCE 16: print output has a deliberate light layout', () => {
