@@ -1098,8 +1098,119 @@
     ]);
     setVerdict('hero-demo-verdict', message, ok);
   }
+  function appendJudgeProofMetric(label, value, pass) {
+    const list = $('judge-proof-list');
+    if (!list) return;
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    const val = document.createElement('strong');
+    name.textContent = label;
+    val.textContent = value;
+    if (pass === true) val.classList.add('good');
+    if (pass === false) val.classList.add('bad');
+    li.appendChild(name);
+    li.appendChild(val);
+    list.appendChild(li);
+  }
+
+  function judgeFailedLabels(checks) {
+    return Object.keys(checks).filter(k => !checks[k]).map(k => QDAY_CHECK_LABELS[k] || k);
+  }
+
+  function runJudgeDemo() {
+    const button = $('judge-demo-run');
+    const proof = $('judge-proof');
+    const title = $('judge-proof-title');
+    const summary = $('judge-proof-summary');
+    const list = $('judge-proof-list');
+    if (!button || !proof || !title || !summary || !list || !Q || !ML) return;
+    button.disabled = true;
+    button.textContent = 'Computing live proof...';
+    proof.classList.remove('good', 'bad');
+    title.textContent = 'Computing live settlement and migration evidence...';
+    summary.textContent = 'Showcase scenario: a fresh 25 tUSD8 settlement on chain 44005, a one-base-unit tamper, a same-session replay, the QDay treasury comparator, and a canonical audit digest.';
+    list.textContent = '';
+    try {
+      const seed = (($('kem-seed') && $('kem-seed').value) || 'pqc-vault-bench-demo') + ':judge-demo';
+      const registry = Q.createSettlementReplayRegistry();
+      const anchor = Q.createSettlementAnchor({
+        payer: Q.DEMO_ADDRESSES.payer,
+        merchant: Q.DEMO_ADDRESSES.merchant,
+        amountTusd8: '25',
+        spendCapTusd8: '100',
+        seed,
+        kemParam: 'ML-KEM-768'
+      });
+      const accepted = Q.consumeSettlementAnchor(anchor, { replayRegistry: registry });
+      heroAnchor = anchor;
+      heroReplayRegistry = registry;
+      const passed = Object.values(accepted.checks).filter(Boolean).length;
+      const totalChecks = Object.keys(accepted.checks).length;
+      const defendOk = accepted.valid && accepted.consumed === true && passed === totalChecks;
+      appendJudgeProofMetric('defended settlement', passed + '/' + totalChecks + ' checks pass for 25 tUSD8', defendOk);
+
+      const tampered = JSON.parse(JSON.stringify(anchor));
+      tampered.payload.amountRaw = (BigInt(tampered.payload.amountRaw) + 1n).toString(10);
+      const tamper = Q.verifySettlementAnchor(tampered);
+      const tamperFails = judgeFailedLabels(tamper.checks);
+      const tamperOk = !tamper.valid &&
+        tamper.checks.calldataOk === false &&
+        tamper.checks.receiptHashOk === false;
+      appendJudgeProofMetric('tamper rejection', tamper.valid ? 'not rejected' : 'caught by ' + tamperFails.join(', '), tamperOk);
+
+      const replay = JSON.parse(JSON.stringify(anchor));
+      const replayed = Q.verifySettlementAnchor(replay, { replayRegistry: registry });
+      const replayOk = !replayed.valid && replayed.checks.nonceFreshOk === false;
+      appendJudgeProofMetric('replay rejection', replayOk ? 'spent nonce and one-time leaf rejected' : 'replay was not blocked', replayOk);
+
+      const matrix = ML.comparatorMatrix({ profile: 'qday-aevum-tusd8' });
+      const xmssCell = matrix.cells.find(c => c.regime === 'stateful-xmss-vault');
+      const hybridCell = matrix.cells.find(c => c.regime === 'hybrid-ecdsa-mldsa65');
+      const migrationOk = matrix.cells.length === 5 && !!xmssCell && !!hybridCell &&
+        Number.isFinite(xmssCell.bytes.annualWire) && Number.isFinite(hybridCell.latencyIndex);
+      appendJudgeProofMetric(
+        'migration computation',
+        migrationOk ? 'XMSS vault wire ' + shortNum(xmssCell.bytes.annualWire) + ' B/yr; hybrid ML-DSA work index ' + hybridCell.latencyIndex : 'comparator incomplete',
+        migrationOk
+      );
+
+      const brief = ML.auditedBrief({ profile: 'qday-aevum-tusd8', seed: seed + ':audit', includeAdversarial: false });
+      const briefVerify = ML.verifyBrief(brief);
+      const briefTamper = ML.tamperCheckBrief(brief);
+      const auditOk = briefVerify.ok && briefTamper.held && /^[0-9a-f]{64}$/.test(brief.sha256);
+      appendJudgeProofMetric('audit digest evidence', 'sha-256 ' + brief.sha256.slice(0, 12) + '...; mutated figure caught', auditOk);
+
+      const ok = defendOk && tamperOk && replayOk && migrationOk && auditOk;
+      proof.classList.add(ok ? 'good' : 'bad');
+      title.textContent = ok ? 'PASS: live judge proof verified in this browser.' : 'CHECK: one or more live proof steps need attention.';
+      summary.textContent = ok
+        ? 'Every figure above was computed during this click by the real settlement, comparator, and audit engines. The individual attack buttons remain available for step-by-step inspection.'
+        : 'The live proof completed but found a mismatch; inspect the failing step in the QDay or Lab section below.';
+      chips('hero-demo-checks', [
+        { t: 'defend ' + passed + '/' + totalChecks, tone: defendOk ? 'ok' : 'bad' },
+        { t: 'tamper rejected: ' + (tamperOk ? 'OK' : 'FAIL'), tone: tamperOk ? 'ok' : 'bad' },
+        { t: 'replay rejected: ' + (replayOk ? 'OK' : 'FAIL'), tone: replayOk ? 'ok' : 'bad' },
+        { t: 'digest ' + brief.sha256.slice(0, 12) + '...', tone: auditOk ? 'ok' : 'bad' }
+      ]);
+      setVerdict('hero-demo-verdict', ok
+        ? '30s judge proof passed: defend, tamper rejection, replay rejection, migration economics, and audit digest all verified live.'
+        : '30s judge proof found a failing check; the detailed proof card identifies the step.', ok);
+      announce('Judge demo finished: ' + (ok ? 'all live proof checks passed.' : 'one or more checks failed.'));
+    } catch (err) {
+      proof.classList.add('bad');
+      title.textContent = 'ERROR: live judge proof could not complete.';
+      summary.textContent = err && err.message ? err.message : String(err);
+      setVerdict('hero-demo-verdict', '30s judge proof failed to complete: ' + (err && err.message ? err.message : String(err)), false);
+      announce('Judge demo failed to complete.');
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Run 30s Judge Demo';
+    }
+  }
+
   function initHeroDemo() {
     if (!Q || !$('hero-defend')) return;
+    $('judge-demo-run').addEventListener('click', runJudgeDemo);
     $('hero-defend').addEventListener('click', () => {
       heroAnchor = heroBuildAnchor();
       heroReplayRegistry = Q.createSettlementReplayRegistry();

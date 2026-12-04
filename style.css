@@ -89,6 +89,7 @@ body {
 
 .hero { display: grid; grid-template-columns: 1.1fr .9fr; gap: 46px; padding: 68px 0 60px; align-items: center; }
 h1 { font-size: clamp(34px, 4.3vw, 54px); line-height: 1.08; letter-spacing: -.035em; margin: 0 0 26px; font-weight: 750; }
+.problem-statement { color: var(--text-secondary); font-size: 15px; line-height: 1.6; max-width: 720px; margin: -12px 0 20px; }
 .hero-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 40px; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -106,6 +107,17 @@ html[data-theme="light"] .btn-primary { color: #fff; }
 .hero-demo .btn-row { margin-bottom: 10px; }
 .hero-demo .check-row { margin-top: 8px; }
 .hero-demo .verdict { margin-top: 10px; font-size: 12px; padding: 9px 12px; }
+.judge-proof { margin-top: 10px; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line-soft); border-left: 4px solid var(--accent); background: var(--bg-2); }
+.judge-proof.good { border-left-color: var(--good); }
+.judge-proof.bad { border-left-color: var(--critical); }
+.judge-proof strong { display: block; color: var(--text-primary); font-size: 12.5px; margin-bottom: 4px; }
+.judge-proof span { display: block; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+.judge-proof ul { list-style: none; margin: 9px 0 0; padding: 0; display: grid; gap: 6px; }
+.judge-proof li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; border-top: 1px solid var(--line-soft); padding-top: 6px; font-family: var(--mono); font-size: 10.5px; }
+.judge-proof li span { color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.judge-proof li strong { margin: 0; text-align: right; font-size: 10.5px; color: var(--text-primary); font-weight: 600; }
+.judge-proof li strong.good { color: var(--good); }
+.judge-proof li strong.bad { color: var(--critical); }
 .hero-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; border-top: 1px solid var(--line); padding-top: 22px; }
 .stat-num { display: block; font-family: var(--mono); font-size: 24px; font-weight: 700; letter-spacing: -.03em; }
 .stat-label { display: block; color: var(--muted); font-size: 11.5px; margin-top: 3px; }

@@ -69,8 +69,15 @@ Zero dependencies, zero build step. 476 passing tests across six suites, includi
 - QDay Aevum testnet (`chainId: 44005`) and `tUSD8` integration: live read-only JSON-RPC probe with deterministic offline fallback, pure JS ERC-20 ABI calldata generation, EIP-1193 wallet helpers, and a verifiable Post-Quantum Vault Settlement Anchor with spend-cap checks and tamper detection.
 - Full FIPS 203 / 204 / 205 parameter matrix: all eighteen approved sets with spec-derived byte accounting, official NIST categories and reference primitives, named bit estimates only where a model produces them, a deterministic operation-cost model, and one-click fingerprinted JSON and provenance-block CSV benchmark reports.
 - Migration and audit workbench: a five-regime x four-profile comparator with engine-derived bytes, work, NIST categories and HNDL classes, a Pareto frontier, a 32-vector adversarial replay matrix, a fail-closed `#pqc=` bookmark codec, and a cached SHA-256 audited brief whose digest is identical in the page, JSON, CSV and Markdown.
+- Judge fast path: a one-click **Run 30s Judge Demo** button drives live settlement defense, tamper rejection, replay rejection, migration economics, and audit digest verification into an accessible proof card.
 - Accessible and keyboard navigable: skip link, focusable chart marks, aria-live result announcements, caption-preserving table rendering, an opt-in single-key shortcut toggle, and self-healing invalid input.
 - Honest and reproducible: 476 passing tests, 0 violations on the local honesty harness, zero dependencies, and a plainly stated educational scope boundary.
+
+## 30-second judge walkthrough
+
+1. Press **Run 30s Judge Demo** in the hero. The single button signs and consumes a fresh 25 tUSD8 settlement anchor on chain 44005, flips one base unit to prove tamper rejection, replays the spent nonce to prove replay rejection, recomputes the QDay treasury migration comparator, and stamps a canonical SHA-256 audited brief. The accessible live proof card reports only values computed during that click.
+2. Use **Attack: flip one byte** and **Replay: resend anchor** beside it to inspect the same verifier one step at a time, then open the QDay section for calldata, hashes, nonce, deadline, spend cap, and all eighteen labeled verifier checks.
+3. Finish in the Lab section by pressing **Run adversarial matrix** and **Build audited brief**; the same engines behind the one-click hero proof expose the full 32-vector replay evidence and exportable JSON, CSV, and Markdown artifacts.
 
 ## Submission checklist
 
