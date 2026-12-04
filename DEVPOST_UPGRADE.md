@@ -16,7 +16,7 @@ Which expands to:
 node --test test/pqc.test.js test/analysis.test.js test/qday-aevum.test.js test/parammatrix.test.js test/migration-lab.test.js test/compliance.test.js
 ```
 
-Actual result: **476 tests, 476 pass, 0 fail.**
+Actual result: **477 tests, 477 pass, 0 fail.**
 
 | Suite | Tests | What it locks |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ Actual result: **476 tests, 476 pass, 0 fail.**
 | `test/qday-aevum.test.js` | 56 | QDay Aevum testnet constants (`44005` / `0xabe5`), pure JS `tUSD8` ABI encoding/decoding, PQC vault settlement anchor verification and tamper detection, same-session consumed-nonce rejection, registry isolation, deadline expiry and clock-override rejection, XMSS-style root binding, txRequest binding, schema and chain domain separation, JSON-RPC client and offline fallback, EIP-1193 wallet flows, UI wiring |
 | `test/parammatrix.test.js` | 106 | All eighteen FIPS 203/204/205 parameter-set byte derivations against published sizes (including the twelve named SHA2 and SHAKE SLH-DSA variants), NIST category/reference reporting with bit figures only where a named model produces them, the deterministic operation-cost model (NTT, ring products, XOF absorbs, hash invocations) with the FIPS 205 sign and verify hash counts audited against Algorithms 14-17 and 19-20 (every FORS secret-value PRF, the T_k root compression and the PRF_msg / H_msg framing), the FIPS 204 signing-repetition estimate, SLH-DSA sign/verify asymmetry, the fingerprinted JSON benchmark report, the provenance-block CSV export, caption-preserving table rendering, and hostile-parameter fail-closed lookups |
 | `test/migration-lab.test.js` | 148 | Five-regime x four-profile comparator derivation against the live engines, byte and work recompute from the FIPS formulas, NIST category and HNDL classification, Pareto frontier, the 32-vector adversarial replay matrix, `#pqc=` codec round-trips and hostile-hash fail-closed decoding, cached audited-brief SHA-256 parity across JSON/CSV/Markdown, formula-safe CSV escaping, tamper verification, and the in-page self-test list |
-| `test/compliance.test.js` | 21 | Zero dashes, zero model attributions, zero private details, docs consistent with the real count, no static network calls, no smooth scroll, titles stand alone, honest simulated sends, local favicon |
+| `test/compliance.test.js` | 22 | Zero dashes, zero model attributions, zero private details, docs consistent with the real count, no static network calls, no smooth scroll, titles stand alone, honest simulated sends, local favicon, committed social preview card |
 
 Honesty harness: `python3 hark_honesty_and_defect_harness.py --audit repos/pqc-vault-bench --project pqc-vault-bench` reports **0 violations**.
 
@@ -59,7 +59,7 @@ A third layer puts all three NIST standards side by side: all eighteen approved 
 
 A fourth layer turns the data into a migration decision. Five deterministic migration regimes, from legacy ECDSA through hybrid ML-KEM and ML-DSA handshakes to stateful XMSS-style vaults and stateless SLH-DSA, are scored against four treasury and UTXO profiles with editable volume controls: byte footprints, normalized work indexes, NIST categories and HNDL exposure are all recomputed from the engines, and a Pareto frontier marks the non-dominated options. An adversarial replay matrix runs 32 real tamper and forgery vectors against the live code and reports which named check blocked each one. A `#pqc=` bookmark hash restores the whole workbench state fail-closed, and a cached SHA-256 audited brief prints the identical digest in the page, the JSON export, the CSV provenance header and the Markdown footer, with a tamper check that proves the digest is real.
 
-Zero dependencies, zero build step. 476 passing tests across six suites, including adversarial regression tests that prove a swapped transaction request, reuse of an already consumed nonce in the same session registry, an expired deadline or a foreign-tree XMSS-style signature all fail closed, plus a compliance suite that locks the no-dash and no-attribution rules. Everything runs locally in the browser with optional user-triggered read-only QDay Aevum testnet RPC queries and EIP-1193 wallet integration, and the whole project stays explicitly educational: this is a tool for reasoning about post-quantum migration and testnet settlement workflows, not a library for protecting real funds.
+Zero dependencies, zero build step. 477 passing tests across six suites, including adversarial regression tests that prove a swapped transaction request, reuse of an already consumed nonce in the same session registry, an expired deadline or a foreign-tree XMSS-style signature all fail closed, plus a compliance suite that locks the no-dash and no-attribution rules. Everything runs locally in the browser with optional user-triggered read-only QDay Aevum testnet RPC queries and EIP-1193 wallet integration, and the whole project stays explicitly educational: this is a tool for reasoning about post-quantum migration and testnet settlement workflows, not a library for protecting real funds.
 
 ## Devpost bullets
 
@@ -71,7 +71,7 @@ Zero dependencies, zero build step. 476 passing tests across six suites, includi
 - Migration and audit workbench: a five-regime x four-profile comparator with engine-derived bytes, work, NIST categories and HNDL classes, a Pareto frontier, a 32-vector adversarial replay matrix, a fail-closed `#pqc=` bookmark codec, and a cached SHA-256 audited brief whose digest is identical in the page, JSON, CSV and Markdown.
 - Judge fast path: a one-click **Run 30s Judge Demo** button drives live settlement defense, tamper rejection, replay rejection, migration economics, and audit digest verification into an accessible proof card.
 - Accessible and keyboard navigable: skip link, focusable chart marks, aria-live result announcements, caption-preserving table rendering, an opt-in single-key shortcut toggle, and self-healing invalid input.
-- Honest and reproducible: 476 passing tests, 0 violations on the local honesty harness, zero dependencies, and a plainly stated educational scope boundary.
+- Honest and reproducible: 477 passing tests, 0 violations on the local honesty harness, zero dependencies, and a plainly stated educational scope boundary.
 
 ## 30-second judge walkthrough
 
@@ -81,7 +81,7 @@ Zero dependencies, zero build step. 476 passing tests across six suites, includi
 
 ## Submission checklist
 
-- [x] Tests pass: 476 of 476.
+- [x] Tests pass: 477 of 477.
 - [x] Honesty harness: 0 violations.
 - [x] No em dashes or en dashes in any file.
 - [x] No model attributions or model names in any file.

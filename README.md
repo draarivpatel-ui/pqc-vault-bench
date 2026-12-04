@@ -46,7 +46,7 @@ Which runs:
 node --test test/pqc.test.js test/analysis.test.js test/qday-aevum.test.js test/parammatrix.test.js test/migration-lab.test.js test/compliance.test.js
 ```
 
-476 passing tests (110 core, 35 analysis, 56 QDay / Aevum integration, 106 parameter matrix and benchmark report, 148 migration lab, 21 compliance) cover NTT algebra, SHA-256, bit packing, error sampling, all four KEM parameter sets, simplified WOTS-style and XMSS-style forgery resistance, security estimators, test-vector determinism, Montgomery and Barrett reduction, KEM correctness sweeps, exact byte accounting, the reproducible verification bundle, QDay / Aevum network constants, ERC-20 ABI encoding/decoding, PQC settlement anchor tamper detection, RPC parsing and offline simulation fallback, EIP-1193 wallet flows, the migration comparator, the adversarial replay matrix, the bookmark codec, audited brief digest parity, and repository compliance rules (no dashes, no model attributions, no private details, doc consistency, no banned page furniture).
+477 passing tests (110 core, 35 analysis, 56 QDay / Aevum integration, 106 parameter matrix and benchmark report, 148 migration lab, 22 compliance) cover NTT algebra, SHA-256, bit packing, error sampling, all four KEM parameter sets, simplified WOTS-style and XMSS-style forgery resistance, security estimators, test-vector determinism, Montgomery and Barrett reduction, KEM correctness sweeps, exact byte accounting, the reproducible verification bundle, QDay / Aevum network constants, ERC-20 ABI encoding/decoding, PQC settlement anchor tamper detection, RPC parsing and offline simulation fallback, EIP-1193 wallet flows, the migration comparator, the adversarial replay matrix, the bookmark codec, audited brief digest parity, and repository compliance rules (no dashes, no model attributions, no private details, doc consistency, no banned page furniture).
 
 The adversarial layer pins the failure modes a vault must survive: wrong-length or non-array ciphertexts take the FO implicit-rejection path; malformed simplified WOTS-style and XMSS-style signatures and Merkle proofs fail closed instead of throwing; settlement anchors carry a fresh nonce so reuse of an already consumed nonce is rejected in the same session registry; expired deadlines, wrong chainIds, swapped transaction requests, foreign-tree XMSS-style signatures, schema mismatches and forged display amounts are all rejected by named checks; and the wallet-facing send path consumes only the verified payload calldata and payer, so a mutated `txRequest` can never redirect funds.
 
@@ -60,7 +60,7 @@ npm run test:analysis     # 35 tests
 npm run test:qday         # 56 tests
 npm run test:matrix       # 106 tests
 npm run test:lab          # 148 tests
-npm run test:compliance   # 21 tests
+npm run test:compliance   # 22 tests
 ```
 
 Development-only property fuzzing uses the pinned `fast-check` devDependency. It is not part of the browser runtime:

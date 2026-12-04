@@ -105,7 +105,7 @@ test('COMPLIANCE 08: README and DEVPOST_UPGRADE report the same verified test to
   assert.ok(m, 'README states a passing test count');
   const n = Number(m[1]);
   assert.match(devpost, new RegExp('\\b' + n + '\\b'), 'DEVPOST_UPGRADE repeats the same total');
-  assert.match(readme, /476 passing tests \(110 core, 35 analysis, 56 QDay \/ Aevum integration, 106 parameter matrix and benchmark report, 148 migration lab, 21 compliance\)/,
+  assert.match(readme, /477 passing tests \(110 core, 35 analysis, 56 QDay \/ Aevum integration, 106 parameter matrix and benchmark report, 148 migration lab, 22 compliance\)/,
     'README per-suite counts are stale');
   const suites = [
     ['test/pqc.test.js', 110],
@@ -113,7 +113,7 @@ test('COMPLIANCE 08: README and DEVPOST_UPGRADE report the same verified test to
     ['test/qday-aevum.test.js', 56],
     ['test/parammatrix.test.js', 106],
     ['test/migration-lab.test.js', 148],
-    ['test/compliance.test.js', 21]
+    ['test/compliance.test.js', 22]
   ];
   for (const [suite, count] of suites) {
     assert.ok(devpost.includes('`' + suite + '` | ' + count + ' |'),
@@ -137,7 +137,10 @@ test('COMPLIANCE 09: README states the educational scope boundary honestly', () 
 });
 
 test('COMPLIANCE 10: the page makes no network requests', () => {
-  const html = read('index.html').replace(/<script[\s\S]*?<\/script>/g, '');
+  // The social preview image is named by its first-party absolute URL because link
+  // crawlers need one; the page itself never requests it. Anything else stays banned.
+  const html = read('index.html').replace(/<script[\s\S]*?<\/script>/g, '')
+    .replaceAll('https://aariv.xyz/pqc-vault-bench/docs/og-preview.png', '');
   assert.equal(/https?:\/\//.test(html), false);
 });
 
@@ -264,4 +267,33 @@ test('COMPLIANCE 21: keyboard focus and highlighted tree text stay visible', () 
   assert.match(read('app.js'), /height: rowH, fill: 'transparent'/);
   assert.match(read('app.js'), /r: 23, fill: 'transparent'/);
   assert.match(css, /input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\), select, textarea \{ border-color: var\(--muted\); \}/);
+});
+
+test('COMPLIANCE 22: the social preview card is absolute, large and committed', () => {
+  const image = 'https://aariv.xyz/pqc-vault-bench/docs/og-preview.png';
+  const html = read('index.html');
+  const meta = (key) => {
+    for (const tag of html.match(/<meta\s[^>]*>/gi) || []) {
+      const attrs = Object.fromEntries(
+        [...tag.matchAll(/([a-z:-]+)="([^"]*)"/gi)].map((m) => [m[1].toLowerCase(), m[2]])
+      );
+      if (attrs.property === key || attrs.name === key) return attrs.content;
+    }
+    return undefined;
+  };
+  assert.equal(meta('og:image'), image, 'og:image must be the absolute first-party preview');
+  assert.equal(meta('twitter:image'), image, 'twitter:image must be the absolute first-party preview');
+  assert.equal(meta('twitter:card'), 'summary_large_image', 'twitter:card must render a large image');
+  assert.equal(meta('og:image:width'), '1200');
+  assert.equal(meta('og:image:height'), '630');
+  // Pages publishes the repository root, so the URL path must be the committed file path.
+  assert.equal(new URL(image).pathname, '/pqc-vault-bench/docs/og-preview.png');
+  const file = path.join(root, 'docs', 'og-preview.png');
+  assert.ok(fs.statSync(file).size > 1000, 'docs/og-preview.png is present and not a stub');
+  const png = fs.readFileSync(file);
+  assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], 'png signature');
+  assert.equal(png.toString('ascii', 12, 16), 'IHDR', 'first chunk is IHDR');
+  assert.equal(png.readUInt32BE(16), 1200, 'width');
+  assert.equal(png.readUInt32BE(20), 630, 'height');
+  assert.equal(png.toString('ascii', png.length - 8, png.length - 4), 'IEND', 'png is complete');
 });
